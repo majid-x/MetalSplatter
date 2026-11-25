@@ -13,21 +13,31 @@
     <header class="top">
       <div class="brand">
         <strong>SplatStitch</strong>
-        <span id="status">Looking for your WindowsApp splats…</span>
+        <span id="status">Choose two PLY files, then Stitch</span>
       </div>
       <div class="controls">
-        <select id="source" title="Source PLY"></select>
+        <div class="picks">
+          <button type="button" id="pickA" class="file-btn" title="Choose first PLY">PLY A…</button>
+          <button type="button" id="pickB" class="file-btn" title="Choose second PLY">PLY B…</button>
+        </div>
+        <div class="offset" title="Optional meters offset applied to PLY B before merge">
+          <label>Offset B</label>
+          <input id="ox" type="number" step="0.1" value="0" aria-label="Offset X" />
+          <input id="oy" type="number" step="0.1" value="0" aria-label="Offset Y" />
+          <input id="oz" type="number" step="0.1" value="0" aria-label="Offset Z" />
+        </div>
+        <button type="button" id="stitch" class="primary" disabled>Stitch</button>
+        <button type="button" id="demo" class="ghost" title="Synthetic room for a quick test">Demo</button>
         <nav class="tabs" id="tabs">
-          <button type="button" data-view="full" class="active">Full</button>
-          <button type="button" data-view="left" disabled>Left</button>
-          <button type="button" data-view="right" disabled>Right</button>
-          <button type="button" data-view="joined" disabled>Joined</button>
+          <button type="button" data-view="left" disabled>A</button>
+          <button type="button" data-view="right" disabled>B</button>
+          <button type="button" data-view="joined" class="active" disabled>Joined</button>
         </nav>
       </div>
     </header>
     <main>
       <iframe id="viewer" title="Splat viewer" allow="fullscreen; pointer-lock"></iframe>
-      <div id="overlay" class="overlay">Loading…</div>
+      <div id="overlay" class="overlay">Pick PLY A and PLY B, then click Stitch</div>
     </main>
     <script src="./app.js"></script>
   </body>

@@ -434,6 +434,49 @@ function prepareWorkspaceFromPly(sourcePly, rootDir) {
   }
 }
 
+/**
+ * Stitch two user-provided PLYs into a workspace (A + B → joined).
+ * Optional translateB shifts the second splat before merge (meters).
+ * @param {string} plyA
+ * @param {string} plyB
+ * @param {string} rootDir
+ * @param {{ translateB?: [number, number, number] }} [opts]
+ */
+function prepareWorkspaceFromTwoPlys(plyA, plyB, rootDir, opts = {}) {
+  if (!fs.existsSync(plyA)) throw new Error('PLY A not found: ' + plyA)
+  if (!fs.existsSync(plyB)) throw new Error('PLY B not found: ' + plyB)
+  fs.mkdirSync(rootDir, { recursive: true })
+
+  const infoA = readPlyInfo(plyA)
+  const infoB = readPlyInfo(plyB)
+  const joined = path.join(rootDir, 'joined.ply')
+  const translateB = opts.translateB || [0, 0, 0]
+
+  const merge = mergePlys(plyA, plyB, joined, { translateB })
+
+  return {
+    mode: 'stitch',
+    sourceLabel: `${path.basename(plyA)} + ${path.basename(plyB)}`,
+    sourcePath: plyA,
+    pathA: plyA,
+    pathB: plyB,
+    dir: rootDir,
+    // Tabs map: full unused; left=A, right=B, joined=merged
+    full: joined,
+    left: plyA,
+    right: plyB,
+    joined,
+    cut: null,
+    translateB: merge.translateB,
+    counts: {
+      full: merge.countA + merge.countB,
+      left: infoA.vertexCount,
+      right: infoB.vertexCount,
+      joined: merge.countA + merge.countB
+    }
+  }
+}
+
 module.exports = {
   readPlyInfo,
   loadPly,
@@ -443,6 +486,7 @@ module.exports = {
   writeSyntheticPly,
   prepareDummyWorkspace,
   prepareWorkspaceFromPly,
+  prepareWorkspaceFromTwoPlys,
   findVroomkSplatPlys,
   median
 }

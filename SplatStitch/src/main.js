@@ -1,9 +1,8 @@
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog } = require('electron')
 const path = require('path')
 const {
   prepareDummyWorkspace,
-  prepareWorkspaceFromPly,
-  findVroomkSplatPlys
+  prepareWorkspaceFromTwoPlys
 } = require('./lib/plyBinary')
 const { startServer } = require('./server')
 
@@ -30,13 +29,14 @@ function createWindow() {
 
 function urlsFor(ws) {
   if (!media || !ws) return null
-  // Halves live in a workspace folder — still use the source scene's nav.txt for eye pose.
-  const navBeside = ws.sourcePath || ws.full
+  // Prefer nav beside each source PLY; joined uses A’s nav for eye pose.
+  const navA = ws.pathA || ws.sourcePath || ws.left
+  const navB = ws.pathB || ws.right
   return {
-    full: media.buildViewerUrl(ws.full, { navBeside }),
-    left: media.buildViewerUrl(ws.left, { navBeside }),
-    right: media.buildViewerUrl(ws.right, { navBeside }),
-    joined: media.buildViewerUrl(ws.joined, { navBeside })
+    full: media.buildViewerUrl(ws.full, { navBeside: navA }),
+    left: media.buildViewerUrl(ws.left, { navBeside: navA }),
+    right: media.buildViewerUrl(ws.right, { navBeside: navB }),
+    joined: media.buildViewerUrl(ws.joined, { navBeside: navA })
   }
 }
 
@@ -66,14 +66,24 @@ app.on('before-quit', () => {
 
 ipcMain.handle('get-bootstrap', async () => {
   if (!media) throw new Error('App not ready')
-  const sources = findVroomkSplatPlys(app.getPath('appData'))
-  const defaultSource = sources[0]?.path || null
+  return { origin: media.origin }
+})
+
+ipcMain.handle('pick-ply', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  const result = await dialog.showOpenDialog(win || undefined, {
+    title: 'Choose a Gaussian splat PLY',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Gaussian splat PLY', extensions: ['ply'] },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  })
+  if (result.canceled || !result.filePaths?.[0]) return null
+  const filePath = result.filePaths[0]
   return {
-    origin: media.origin,
-    sources,
-    defaultSource,
-    // Full view can open the real file immediately (before split finishes).
-    previewUrl: defaultSource ? media.buildViewerUrl(defaultSource) : null
+    path: filePath,
+    name: path.basename(filePath)
   }
 })
 
@@ -85,17 +95,30 @@ ipcMain.handle('preview-url', async (_e, filePath) => {
 
 ipcMain.handle('prepare-source', async (_e, payload) => {
   if (!media) throw new Error('App not ready')
-  const mode = payload?.mode || 'vroomk'
+  const mode = payload?.mode || 'stitch'
   const workRoot = path.join(app.getPath('userData'), 'workspaces')
 
   if (mode === 'dummy') {
     workspace = prepareDummyWorkspace(path.join(workRoot, 'dummy'))
+  } else if (mode === 'stitch') {
+    const pathA = payload?.pathA
+    const pathB = payload?.pathB
+    if (!pathA || !pathB) throw new Error('Choose two PLY files to stitch')
+    const id = Buffer.from(`${pathA}|${pathB}`.toLowerCase())
+      .toString('base64url')
+      .slice(0, 28)
+    const translateB = Array.isArray(payload?.translateB)
+      ? [
+          Number(payload.translateB[0]) || 0,
+          Number(payload.translateB[1]) || 0,
+          Number(payload.translateB[2]) || 0
+        ]
+      : [0, 0, 0]
+    workspace = prepareWorkspaceFromTwoPlys(pathA, pathB, path.join(workRoot, id), {
+      translateB
+    })
   } else {
-    const sourcePath = payload?.path
-    if (!sourcePath) throw new Error('No PLY path')
-    // Stable folder per source so re-open is faster if already split.
-    const id = Buffer.from(sourcePath.toLowerCase()).toString('base64url').slice(0, 24)
-    workspace = prepareWorkspaceFromPly(sourcePath, path.join(workRoot, id))
+    throw new Error('Unknown mode: ' + mode)
   }
 
   return {

@@ -6,6 +6,7 @@
   --text: #eef3f8;
   --muted: #8b97a8;
   --accent: #3dd6c6;
+  --accent-dim: rgba(61, 214, 198, 0.15);
   font-family: "Segoe UI", system-ui, sans-serif;
 }
 
@@ -30,10 +31,11 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   padding: 10px 14px;
   background: var(--bar);
   border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
 }
 
 .brand {
@@ -41,6 +43,7 @@ body {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  max-width: 280px;
 }
 
 .brand strong {
@@ -59,28 +62,20 @@ body {
 .controls {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-  max-width: 72%;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: 1;
 }
 
-#source {
-  max-width: 340px;
-  min-width: 160px;
-  background: #0c1016;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--text);
-  padding: 8px 12px;
-  font: 12px/1.2 inherit;
-}
-
-.tabs {
+.picks {
   display: flex;
   gap: 6px;
-  flex-shrink: 0;
 }
 
+.file-btn,
+.primary,
+.ghost,
 .tabs button {
   appearance: none;
   border: 1px solid var(--line);
@@ -90,12 +85,70 @@ body {
   padding: 8px 14px;
   font: 600 12px/1 inherit;
   cursor: pointer;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-btn.filled {
+  background: var(--accent-dim);
+  border-color: rgba(61, 214, 198, 0.35);
+}
+
+.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: #041311;
+}
+
+.primary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ghost {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.offset {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.offset label {
+  margin-right: 2px;
+}
+
+.offset input {
+  width: 52px;
+  background: #0c1016;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 6px 6px;
+  font: 12px/1 inherit;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .tabs button.active {
   background: var(--accent);
   border-color: transparent;
   color: #041311;
+}
+
+.tabs button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 main {
@@ -123,6 +176,8 @@ main {
   font-size: 14px;
   pointer-events: none;
   transition: opacity 0.2s ease;
+  padding: 24px;
+  text-align: center;
 }
 
 .overlay.hidden {
