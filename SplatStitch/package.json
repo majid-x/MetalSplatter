@@ -1,0 +1,17 @@
+{
+  "name": "splat-stitch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Split / join Gaussian splat PLYs with a SuperSplat viewer",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "demo:split-join": "node scripts/split-join-demo.js"
+  },
+  "dependencies": {
+    "@playcanvas/supersplat-viewer": "^1.41.0"
+  },
+  "devDependencies": {
+    "electron": "^35.2.1"
+  }
+}
