@@ -285,6 +285,97 @@ h1 {
   color: var(--info);
 }
 
+.form-status {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(160, 220, 180, 0.95);
+}
+
+.share-access-modal {
+  width: min(440px, 100%);
+}
+
+.share-email-field {
+  position: relative;
+}
+
+.share-email-suggestions {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 10px;
+  background: #111;
+  border: 1px solid var(--line);
+  max-height: 180px;
+  overflow: auto;
+}
+
+.share-email-suggestions button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.share-email-suggestions button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.share-access-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.share-access-list h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.share-access-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.share-access-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.share-access-list li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text-button.danger {
+  color: rgb(242, 140, 133);
+}
+
 .spinner {
   width: 16px;
   height: 16px;

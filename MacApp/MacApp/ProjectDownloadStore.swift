@@ -194,7 +194,8 @@ enum ProjectDownloadStore {
             useServerCalibration: false,
             measureFactor: 1,
             moveSpeed: nil,
-            createdAt: nil
+            createdAt: nil,
+            access: []
         )
     }
 

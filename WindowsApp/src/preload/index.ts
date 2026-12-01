@@ -26,6 +26,7 @@ import { HTTP_PROXY_CHANNELS, type HttpProxyRequest, type HttpProxyResponse } fr
 import { PAYMENT_CHANNELS, type PaymentSessionRequest } from '../shared/paymentChannels'
 import { VIEWER_CHANNELS, type ViewerLaunchOptions } from '../shared/viewerChannels'
 import { SHELL_CHANNELS } from '../shared/shellChannels'
+import { MAIL_CHANNELS, type ProjectShareMailPayload } from '../shared/mailChannels'
 import { DAMAGE_ESTIMATION_ENABLED } from '../shared/features'
 
 const authStorage = {
@@ -117,6 +118,11 @@ const shellApi = {
     ipcRenderer.invoke(SHELL_CHANNELS.openExternal, url)
 }
 
+const mail = {
+  notifyProjectShare: (payload: ProjectShareMailPayload): Promise<void> =>
+    ipcRenderer.invoke(MAIL_CHANNELS.notifyProjectShare, payload)
+}
+
 const damage = {
   analyze: (payload: DamageAnalyzeRequest): Promise<DamageAnalyzeResponse> =>
     ipcRenderer.invoke(DAMAGE_CHANNELS.analyze, payload),
@@ -158,5 +164,6 @@ contextBridge.exposeInMainWorld('avgs', {
   http,
   damage,
   files,
-  shell: shellApi
+  shell: shellApi,
+  mail
 })

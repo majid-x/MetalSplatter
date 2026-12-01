@@ -30,6 +30,7 @@ struct DashboardView: View {
     @State private var localCacheRevision = 0
     /// Total bytes of locally downloaded project packages.
     @State private var localStorageBytes: Int64 = 0
+    @State private var shareProject: RemoteProject?
 
     private var isCompact: Bool { sizeClass == .compact }
 
@@ -74,6 +75,20 @@ struct DashboardView: View {
         .animation(.easeInOut(duration: 0.25), value: openedProject?.id)
         .sheet(isPresented: $isSearchPresented) {
             searchSheet
+        }
+        .sheet(item: $shareProject) { project in
+            ShareAccessView(
+                project: project,
+                currentUserId: authManager.userId ?? project.userId,
+                ownerEmail: authManager.email,
+                onAccessChange: { access in
+                    projectLibrary.updateAccess(projectId: project.id, access: access)
+                    if let updated = projectLibrary.projects.first(where: { $0.id == project.id }) {
+                        shareProject = updated
+                    }
+                },
+                onClose: { shareProject = nil }
+            )
         }
         .task(id: authManager.userId) {
             guard let userId = authManager.userId else {
@@ -369,11 +384,15 @@ struct DashboardView: View {
                 ForEach(filteredProjects) { project in
                     ProjectCardView(
                         project: project,
+                        currentUserId: authManager.userId,
                         cacheRevision: localCacheRevision,
                         onOpen: {
                             withAnimation(.easeInOut(duration: 0.25)) {
                                 openedProject = project
                             }
+                        },
+                        onShareAccess: {
+                            shareProject = project
                         },
                         onDeleteLocal: {
                             downloadManager.stop(projectID: project.id)
@@ -480,11 +499,19 @@ struct DashboardView: View {
 
 private struct ProjectCardView: View {
     let project: RemoteProject
+    var currentUserId: UUID? = nil
     var cacheRevision: Int = 0
     var onOpen: () -> Void = {}
+    var onShareAccess: () -> Void = {}
     var onDeleteLocal: () -> Void = {}
 
     @Environment(ProjectDownloadManager.self) private var downloadManager
+
+    private var ownsProject: Bool {
+        ProjectAccess.isOwner(project, userId: currentUserId)
+    }
+
+    private var sharedBadge: Bool { !ownsProject }
 
     private var accent: [Color] {
         ProjectCardView.accent(for: project.id)
@@ -573,6 +600,11 @@ private struct ProjectCardView: View {
                     }
 
                     Menu {
+                        if ownsProject {
+                            Button("Share access") {
+                                onShareAccess()
+                            }
+                        }
                         if case .downloading = downloadStatus {
                             Button("Stop Download", role: .destructive) {
                                 downloadManager.stop(projectID: project.id)
@@ -608,7 +640,7 @@ private struct ProjectCardView: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
 
-                        Text(project.categoryLabel)
+                        Text(sharedBadge ? "Shared" : project.categoryLabel)
                             .font(.system(size: 12, weight: .regular))
                             .foregroundStyle(.white.opacity(0.38))
                     }
@@ -637,7 +669,9 @@ private struct ProjectCardView: View {
     }
 
     private var statusLabel: String {
-        if isCachedLocally { return "Ready offline" }
+        if isCachedLocally {
+            return sharedBadge ? "Shared · Ready offline" : "Ready offline"
+        }
         switch downloadStatus {
         case .downloading:
             if let fraction = cardProgress?.fraction {
@@ -647,7 +681,7 @@ private struct ProjectCardView: View {
         case .failed(let message):
             return message
         case .idle:
-            return "Cloud project"
+            return sharedBadge ? "Shared with you" : "Cloud project"
         }
     }
 

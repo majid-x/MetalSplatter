@@ -17,6 +17,8 @@ struct RemoteProject: Identifiable, Hashable, Sendable {
     /// WASD walk speed in m/s from Supabase `move_speed`. Nil → app default (not nav.txt).
     let moveSpeed: Float?
     let createdAt: Date?
+    /// User ids granted shared access (not the owner). From `access` jsonb.
+    let access: [UUID]
 
     var categoryLabel: String {
         if let createdAt {
@@ -42,6 +44,7 @@ extension RemoteProject: Decodable {
         case measurFactor = "measur_factor"
         case moveSpeed = "move_speed"
         case createdAt = "created_at"
+        case access
     }
 
     init(from decoder: Decoder) throws {
@@ -122,6 +125,33 @@ extension RemoteProject: Decodable {
         }
 
         createdAt = Self.decodeDate(from: container)
+        access = Self.decodeAccess(from: container)
+    }
+
+    private static func decodeAccess(from container: KeyedDecodingContainer<CodingKeys>) -> [UUID] {
+        if let ids = try? container.decodeIfPresent([UUID].self, forKey: .access) {
+            return Array(Set(ids))
+        }
+        if let raw = try? container.decodeIfPresent([String].self, forKey: .access) {
+            return Array(Set(raw.compactMap { UUID(uuidString: $0) }))
+        }
+        return []
+    }
+
+    func withAccess(_ access: [UUID]) -> RemoteProject {
+        RemoteProject(
+            id: id,
+            userId: userId,
+            name: name,
+            remoteURL: remoteURL,
+            photoAPIBaseURL: photoAPIBaseURL,
+            isSPZ: isSPZ,
+            useServerCalibration: useServerCalibration,
+            measureFactor: measureFactor,
+            moveSpeed: moveSpeed,
+            createdAt: createdAt,
+            access: access
+        )
     }
 
     private static func decodeDate(from container: KeyedDecodingContainer<CodingKeys>) -> Date? {

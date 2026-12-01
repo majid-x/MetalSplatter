@@ -69,6 +69,14 @@ export interface AvgsShellBridge {
   openExternal: (url: string) => Promise<void>
 }
 
+export interface AvgsMailBridge {
+  notifyProjectShare: (payload: {
+    toEmail: string
+    projectName: string
+    ownerEmail?: string | null
+  }) => Promise<void>
+}
+
 export interface AvgsViewerBridge {
   getOrigin: () => Promise<string>
   buildUrl: (options: ViewerLaunchOptions | string) => Promise<string>
@@ -124,6 +132,7 @@ export interface AvgsBridge {
   damage: AvgsDamageBridge
   files: AvgsFilesBridge
   shell: AvgsShellBridge
+  mail: AvgsMailBridge
 }
 
 declare const __VROOMK_DAMAGE_ESTIMATION__: boolean

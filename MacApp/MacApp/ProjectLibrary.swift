@@ -17,10 +17,11 @@ final class ProjectLibrary {
 
         do {
             let userKey = userId.uuidString.lowercased()
+            let accessContains = "[\"\(userKey)\"]"
             let rows: [RemoteProject] = try await client
                 .from("projects")
-                .select("id, user_id, project_name, project_url, photo_api, spz, calibration, measur_factor, move_speed, created_at")
-                .eq("user_id", value: userKey)
+                .select("id, user_id, project_name, project_url, photo_api, spz, calibration, measur_factor, move_speed, created_at, access")
+                .or("user_id.eq.\(userKey),access.cs.\(accessContains)")
                 .order("created_at", ascending: false)
                 .execute()
                 .value
@@ -40,6 +41,12 @@ final class ProjectLibrary {
         projects = []
         errorMessage = nil
         isLoading = false
+    }
+
+    func updateAccess(projectId: UUID, access: [UUID]) {
+        projects = projects.map { project in
+            project.id == projectId ? project.withAccess(access) : project
+        }
     }
 
     private func friendlyMessage(for error: Error) -> String {

@@ -12,6 +12,8 @@ export type RemoteProject = {
   hasMeasureFactor: boolean
   moveSpeed: number | null
   createdAt: string | null
+  /** User ids granted shared access (not the owner). */
+  access: string[]
 }
 
 export type ProjectRow = {
@@ -26,6 +28,26 @@ export type ProjectRow = {
   measur_factor?: number | null
   move_speed?: number | null
   created_at?: string | null
+  access?: unknown
+}
+
+function normalizeAccess(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const ids: string[] = []
+  for (const entry of raw) {
+    if (typeof entry === 'string' && entry.trim()) {
+      ids.push(entry.trim().toLowerCase())
+      continue
+    }
+    if (entry && typeof entry === 'object') {
+      const record = entry as Record<string, unknown>
+      const value = record.user_id ?? record.userId ?? record.id
+      if (typeof value === 'string' && value.trim()) {
+        ids.push(value.trim().toLowerCase())
+      }
+    }
+  }
+  return [...new Set(ids)]
 }
 
 export function mapProjectRow(row: ProjectRow): RemoteProject {
@@ -65,7 +87,8 @@ export function mapProjectRow(row: ProjectRow): RemoteProject {
     measureFactor,
     hasMeasureFactor,
     moveSpeed,
-    createdAt: row.created_at ?? null
+    createdAt: row.created_at ?? null,
+    access: normalizeAccess(row.access)
   }
 }
 
