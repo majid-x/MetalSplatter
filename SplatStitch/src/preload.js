@@ -1,7 +1,19 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
-contextBridge.exposeInMainWorld('stitch', {
-  getBootstrap: () => ipcRenderer.invoke('get-bootstrap'),
-  previewUrl: (filePath) => ipcRenderer.invoke('preview-url', filePath),
-  prepareSource: (payload) => ipcRenderer.invoke('prepare-source', payload)
+contextBridge.exposeInMainWorld('stitchNative', {
+  openPlys: () => ipcRenderer.invoke('open-plys'),
+  savePly: (name) => ipcRenderer.invoke('save-ply', name),
+  saveProject: (json) => ipcRenderer.invoke('save-project', json),
+  openProject: () => ipcRenderer.invoke('open-project'),
+  autosave: (json) => ipcRenderer.invoke('autosave', json),
+  lastSession: () => ipcRenderer.invoke('last-session'),
+  showInFolder: (p) => ipcRenderer.invoke('show-in-folder', p),
+  /** Real path of a file dropped onto the window. */
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file)
+    } catch (_) {
+      return null
+    }
+  }
 })

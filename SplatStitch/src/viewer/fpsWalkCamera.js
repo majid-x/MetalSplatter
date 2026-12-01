@@ -636,6 +636,27 @@ export function createFpsWalkCamera(sceneNav, options = {}) {
       return false
     },
     resetToStart,
+    /** SplatStitch: teleport (degrees for yaw / pitch; null keeps the current value). */
+    setPose(p, yawDeg = null, pitchDeg = null) {
+      position = [p[0], p[1], p[2]]
+      if (typeof yawDeg === 'number') yaw = yawDeg
+      if (typeof pitchDeg === 'number') pitch = Math.max(-maxPitch, Math.min(maxPitch, pitchDeg))
+      persistentFloorY = heightAlongUp(position)
+    },
+    /** SplatStitch: turn to face a world point without moving. */
+    lookAtPoint(target) {
+      const d = norm(sub(target, position))
+      const h = projectOnNavPlane(d, basis.up)
+      if (len(h) > 1e-6) yaw = Math.atan2(dot(h, basis.right), dot(h, basis.forward)) * RAD2DEG
+      pitch = Math.max(-maxPitch, Math.min(maxPitch, Math.asin(Math.max(-1, Math.min(1, dot(d, basis.up)))) * RAD2DEG))
+    },
+    /** SplatStitch: walk-free mode — no collision / stair clamping. */
+    setCollisionEnabled(on) {
+      collisionEnabled = !!on
+    },
+    get basis() {
+      return { up: [...basis.up], forward: [...basis.forward], right: [...basis.right] }
+    },
     setTopDown,
     nudgeZoom,
     getPose,

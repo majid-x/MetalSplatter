@@ -1314,8 +1314,16 @@ final class CameraControlMTKView: MTKView {
     private var pressedKeys = Set<UInt16>()
     private var isMouseLookActive = false
     private var resignObserver: NSObjectProtocol?
+    /// Distinguishes a click (place measure / search point) from a drag-to-look — same as MacApp / Windows.
+    private var toolMouseDownLocation: CGPoint?
+    private var didDragLookFromToolClick = false
+    private let toolDragLookThreshold: CGFloat = 6
 
     override var acceptsFirstResponder: Bool { true }
+
+    private var isToolClickMode: Bool {
+        renderer?.measureMode == true || renderer?.pointClickMode == true
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -1348,15 +1356,19 @@ final class CameraControlMTKView: MTKView {
         window?.makeFirstResponder(self)
         let locationInView = convert(event.locationInWindow, from: nil)
 
-        if renderer?.measureMode == true {
+        // Top Down keeps the cursor visible — look by dragging, no click-to-lock.
+        if renderer?.topDownPhase == .cut || renderer?.topDownPhase == .adjusting {
             setMouseLookActive(false)
-            renderer?.handleMeasureClick(at: locationInView)
+            toolMouseDownLocation = nil
+            didDragLookFromToolClick = false
             return
         }
 
-        if renderer?.pointClickMode == true {
+        if isToolClickMode {
+            // Defer until mouseUp so a drag can look instead (MacApp / Windows parity).
             setMouseLookActive(false)
-            renderer?.handlePointClick(at: locationInView)
+            toolMouseDownLocation = locationInView
+            didDragLookFromToolClick = false
             return
         }
 
@@ -1384,13 +1396,29 @@ final class CameraControlMTKView: MTKView {
             return
         }
 
-        // Top Down keeps the cursor visible — look by dragging, no click-to-lock.
-        if renderer?.topDownPhase == .cut || renderer?.topDownPhase == .adjusting {
-            setMouseLookActive(false)
+        toolMouseDownLocation = nil
+        didDragLookFromToolClick = false
+        setMouseLookActive(true)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer {
+            toolMouseDownLocation = nil
+            didDragLookFromToolClick = false
+        }
+
+        guard isToolClickMode,
+              toolMouseDownLocation != nil,
+              !didDragLookFromToolClick else {
             return
         }
 
-        setMouseLookActive(true)
+        let locationInView = convert(event.locationInWindow, from: nil)
+        if renderer?.measureMode == true {
+            renderer?.handleMeasureClick(at: locationInView)
+        } else if renderer?.pointClickMode == true {
+            renderer?.handlePointClick(at: locationInView)
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -1418,9 +1446,25 @@ final class CameraControlMTKView: MTKView {
         }
         let topDownDragLook = renderer?.topDownPhase == .cut || renderer?.topDownPhase == .adjusting
         if topDownDragLook {
-            renderer?.applyLookDelta(deltaX: event.deltaX, deltaY: event.deltaY)
+            // Invert drag-look: grab-style, same as MacApp / measure tool drag.
+            renderer?.applyLookDelta(deltaX: -event.deltaX, deltaY: -event.deltaY)
             return
         }
+
+        if isToolClickMode, toolMouseDownLocation != nil {
+            if !didDragLookFromToolClick {
+                let locationInView = convert(event.locationInWindow, from: nil)
+                let start = toolMouseDownLocation ?? locationInView
+                if hypot(locationInView.x - start.x, locationInView.y - start.y) > toolDragLookThreshold {
+                    didDragLookFromToolClick = true
+                }
+            }
+            if didDragLookFromToolClick {
+                renderer?.applyLookDelta(deltaX: -event.deltaX, deltaY: -event.deltaY)
+            }
+            return
+        }
+
         guard isMouseLookActive,
               renderer?.pointClickMode != true,
               renderer?.measureMode != true else { return }
@@ -1430,6 +1474,8 @@ final class CameraControlMTKView: MTKView {
     override func mouseMoved(with event: NSEvent) {
         if renderer?.measureMode == true {
             if isMouseLookActive { setMouseLookActive(false) }
+            // Skip hover updates while drag-looking so the reticle doesn't fight the camera.
+            if toolMouseDownLocation != nil { return }
             let locationInView = convert(event.locationInWindow, from: nil)
             renderer?.updateMeasureHover(at: locationInView)
             return
@@ -1584,6 +1630,11 @@ final class CameraControlMTKView: MTKView {
 
         if renderer?.isPlacingCollisionBlocks == true {
             _ = renderer?.placeCollisionBlock(at: location)
+            return
+        }
+
+        if renderer?.measureMode == true {
+            renderer?.handleMeasureClick(at: location)
             return
         }
 

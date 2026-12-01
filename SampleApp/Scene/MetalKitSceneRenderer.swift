@@ -172,9 +172,17 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
     private var lastCameraUpdateTimestamp: Date? = nil
     private var lastProjectionMatrix = matrix_identity_float4x4
     private var lastViewMatrix = matrix_identity_float4x4
-    /// PlayCanvas-style pick targets (alpha-clipped splat depth).
-    private var pickColorTexture: MTLTexture?
-    private var pickDepthTexture: MTLTexture?
+    /// SuperSplat stochastic pick target (RGBA16F survival trials).
+    private var pickTexture: MTLTexture?
+    /// Cached pick render, keyed like SuperSplat `cameraMatches` (view, projection, size).
+    private struct PickRenderCache {
+        var viewMatrix: matrix_float4x4
+        var projectionMatrix: matrix_float4x4
+        var width: Int
+        var height: Int
+        var clipKey: Float?
+    }
+    private var pickRenderCache: PickRenderCache?
     private var depthReadbackBuffer: MTLBuffer?
     private var photoSearchTask: Task<Void, Never>?
     private let photoSearchClient = PhotoSearchClient()
@@ -310,8 +318,8 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
         lastCameraUpdateTimestamp = nil
         lastPickedCoordinate = nil
         lastPickedModelCoordinate = nil
-        pickColorTexture = nil
-        pickDepthTexture = nil
+        pickTexture = nil
+        pickRenderCache = nil
         clearMeasureGeometry()
         measureMode = false
         measureCalibrationFactor = 1.0
@@ -1792,7 +1800,7 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
         applyStairOrGroundHeight()
     }
 
-    /// Pick the rendered splat surface under the click (depth unproject), not a 2D screen point.
+    /// Pick the splat surface under the click via SuperSplat `pickSurface` (same as MacApp / Windows).
     func handlePointClick(at viewPoint: CGPoint) {
         guard pointClickMode else { return }
 
@@ -1964,8 +1972,8 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
         return matrix_perspective_right_hand(fovyRadians: Float(Constants.fovy.radians),
                                       aspectRatio: aspect,
                                       // Perspective near must be > 0; keep extremely close for indoor viewing.
-                                      nearZ: 0.001,
-                                      farZ: 500.0)
+                                      nearZ: Constants.pickNearClip,
+                                      farZ: Constants.pickFarClip)
     }
 
     /// Camera height above the cut plane for the current zoom footprint (no floor — zoom can go arbitrarily close).
@@ -2114,171 +2122,219 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    /// Depth-unproject a view click using a PlayCanvas-style alpha-clipped pick pass.
+    // MARK: - SuperSplat `Picker.pickSurface` parity (same as MacApp / Windows)
+
+    /// Constants from SuperSplat viewer `index.js` (Picker).
+    private enum SurfacePick {
+        /// `SURFACE_RADIUS_PX` — depth is taken over a disc of this radius (pick-target pixels).
+        static let radiusPx = 2
+        /// `SURFACE_OPACITY` — surface is where opacity in front first reaches this.
+        static let opacity = 0.3
+        /// `PICK_TRIALS` — independent survival trials (RGBA channels).
+        static let trials = 4
+    }
+
+    private func ensureStochasticPickTexture(width: Int, height: Int) -> MTLTexture? {
+        guard width > 0, height > 0 else { return nil }
+        if let texture = pickTexture, texture.width == width, texture.height == height {
+            return texture
+        }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        desc.usage = [.renderTarget]
+        desc.storageMode = .private
+        guard let texture = device.makeTexture(descriptor: desc) else { return nil }
+        texture.label = "Stochastic Pick"
+        pickTexture = texture
+        pickRenderCache = nil
+        return texture
+    }
+
+    /// IEEE half → float (the pick render is RGBA16F, like SuperSplat's `half2Float`).
+    private static func halfToFloat(_ h: UInt16) -> Float {
+        let sign = UInt32(h & 0x8000) << 16
+        let exponent = UInt32((h & 0x7c00) >> 10)
+        var mantissa = UInt32(h & 0x03ff)
+        var bits: UInt32
+        if exponent == 0 {
+            if mantissa == 0 {
+                bits = sign
+            } else {
+                var e: UInt32 = 0
+                while (mantissa & 0x0400) == 0 {
+                    mantissa <<= 1
+                    e += 1
+                }
+                mantissa &= 0x03ff
+                bits = sign | ((127 - 15 + 1 - e) << 23) | (mantissa << 13)
+            }
+        } else if exponent == 31 {
+            bits = sign | 0x7f80_0000 | (mantissa << 13)
+        } else {
+            bits = sign | ((exponent + 127 - 15) << 23) | (mantissa << 13)
+        }
+        return Float(bitPattern: bits)
+    }
+
+    private static func matricesEqual(_ a: matrix_float4x4, _ b: matrix_float4x4) -> Bool {
+        a.columns.0 == b.columns.0
+            && a.columns.1 == b.columns.1
+            && a.columns.2 == b.columns.2
+            && a.columns.3 == b.columns.3
+    }
+
+    /// Exact port of SuperSplat `Picker.pickSurface` (disc search + opacity-quantile depth +
+    /// unproject). Matches MacApp / Windows `pickWorldPoint`.
     private func worldPosition(at viewPoint: CGPoint) -> SIMD3<Float>? {
         guard drawableSize.width > 0, drawableSize.height > 0 else { return nil }
-        guard metalKitView.bounds.width > 0, metalKitView.bounds.height > 0 else { return nil }
+        let bounds = metalKitView.bounds.size
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
         guard let splatRenderer = modelRenderer as? SplatRenderer else { return nil }
 
-        let width = Int(drawableSize.width.rounded())
-        let height = Int(drawableSize.height.rounded())
-        guard let targets = ensurePickTargets(width: width, height: height) else { return nil }
+        // `pickTargetSize`: one pick pixel per CSS (point) pixel, never more than the backbuffer.
+        let width = max(1, min(Int(drawableSize.width.rounded(.down)), Int(bounds.width.rounded())))
+        let height = max(1, min(Int(drawableSize.height.rounded(.down)), Int(bounds.height.rounded())))
 
-        let mtlViewport = MTLViewport(
-            originX: 0, originY: 0,
-            width: Double(width), height: Double(height),
-            znear: 0, zfar: 1
-        )
-        let pickViewport = SplatRenderer.ViewportDescriptor(
-            viewport: mtlViewport,
-            projectionMatrix: lastProjectionMatrix,
-            viewMatrix: lastViewMatrix,
-            screenSize: SIMD2(width, height)
-        )
-
-        guard let pickBuffer = commandQueue.makeCommandBuffer() else { return nil }
-        do {
-            let ok = try splatRenderer.renderPickDepth(
-                viewports: [pickViewport],
-                colorTexture: targets.color,
-                depthTexture: targets.depth,
-                to: pickBuffer
-            )
-            guard ok else { return nil }
-        } catch {
-            Self.log.error("Pick depth render failed: \(error.localizedDescription)")
-            return nil
-        }
-        pickBuffer.commit()
-        pickBuffer.waitUntilCompleted()
-
-        let scaleX = drawableSize.width / metalKitView.bounds.width
-        let scaleY = drawableSize.height / metalKitView.bounds.height
-
+        // Normalised click, top-left origin (Windows nx / ny).
+        let nx = Double(viewPoint.x / bounds.width)
 #if os(macOS)
-        let pixelX = Int((viewPoint.x * scaleX).rounded(.down))
-        let pixelY = Int(((metalKitView.bounds.height - viewPoint.y) * scaleY).rounded(.down))
+        let ny = Double(1 - viewPoint.y / bounds.height)
 #else
-        let pixelX = Int((viewPoint.x * scaleX).rounded(.down))
-        let pixelY = Int((viewPoint.y * scaleY).rounded(.down))
+        let ny = Double(viewPoint.y / bounds.height)
 #endif
+        guard nx >= 0, nx <= 1, ny >= 0, ny <= 1 else { return nil }
+        let screenX = min(width - 1, max(0, Int((nx * Double(width)).rounded(.down))))
+        let screenY = min(height - 1, max(0, Int((ny * Double(height)).rounded(.down))))
 
-        let depthTexture = targets.depth
-        let maxX = max(depthTexture.width - 1, 0)
-        let maxY = max(depthTexture.height - 1, 0)
-        guard pixelX >= 0, pixelY >= 0, pixelX <= maxX, pixelY <= maxY else { return nil }
+        let proj = projectionMatrix
+        let view = viewMatrix
+        let near = Constants.pickNearClip
+        let far = Constants.pickFarClip
 
-        // Search a small screen-space neighborhood; prefer the click pixel, else nearest hit.
-        let radius = 12
-        let x0 = max(pixelX - radius, 0)
-        let y0 = max(pixelY - radius, 0)
-        let x1 = min(pixelX + radius, maxX)
-        let y1 = min(pixelY + radius, maxY)
-        let regionW = x1 - x0 + 1
-        let regionH = y1 - y0 + 1
-        let sampleCount = regionW * regionH
-        let bytesPerSample = MemoryLayout<Float>.size
-        let bytesPerRow = bytesPerSample * regionW
-        guard let sampleBuffer = device.makeBuffer(
-            length: bytesPerRow * regionH,
-            options: .storageModeShared
-        ) else {
-            return nil
+        guard let texture = ensureStochasticPickTexture(width: width, height: height) else { return nil }
+
+        let clipKey: Float? = (topDownPhase == .cut || topDownPhase == .adjusting) ? topDownCutHeight : nil
+        let cacheHit: Bool = {
+            guard let cache = pickRenderCache, proceduralSplatController == nil else { return false }
+            return cache.width == width && cache.height == height
+                && cache.clipKey == clipKey
+                && Self.matricesEqual(cache.viewMatrix, view)
+                && Self.matricesEqual(cache.projectionMatrix, proj)
+        }()
+
+        if !cacheHit {
+            pickRenderCache = nil
+            let pickViewport = SplatRenderer.ViewportDescriptor(
+                viewport: MTLViewport(originX: 0, originY: 0,
+                                      width: Double(width), height: Double(height),
+                                      znear: 0, zfar: 1),
+                projectionMatrix: proj,
+                viewMatrix: view,
+                screenSize: SIMD2(width, height)
+            )
+            guard let pickBuffer = commandQueue.makeCommandBuffer() else { return nil }
+            do {
+                let ok = try splatRenderer.renderStochasticPick(
+                    viewports: [pickViewport],
+                    colorTexture: texture,
+                    nearClip: near,
+                    farClip: far,
+                    to: pickBuffer
+                )
+                guard ok else { return nil }
+            } catch {
+                Self.log.error("Stochastic pick render failed: \(error.localizedDescription)")
+                return nil
+            }
+            pickBuffer.commit()
+            pickBuffer.waitUntilCompleted()
+            pickRenderCache = PickRenderCache(
+                viewMatrix: view,
+                projectionMatrix: proj,
+                width: width,
+                height: height,
+                clipKey: clipKey
+            )
         }
 
-        guard let commandBuffer = commandQueue.makeCommandBuffer(),
+        // `readAround(screenX, screenY, SURFACE_RADIUS_PX)` clamped to the render.
+        let margin = SurfacePick.radiusPx
+        let blockX = max(0, screenX - margin)
+        let blockY = max(0, screenY - margin)
+        let blockW = min(width - 1, screenX + margin) - blockX + 1
+        let blockH = min(height - 1, screenY + margin) - blockY + 1
+        guard blockW > 0, blockH > 0 else { return nil }
+
+        let bytesPerPixel = 8 // RGBA16F
+        let bytesPerRow = blockW * bytesPerPixel
+        guard let sampleBuffer = device.makeBuffer(length: bytesPerRow * blockH, options: .storageModeShared),
+              let commandBuffer = commandQueue.makeCommandBuffer(),
               let blit = commandBuffer.makeBlitCommandEncoder() else {
             return nil
         }
         blit.copy(
-            from: depthTexture,
+            from: texture,
             sourceSlice: 0,
             sourceLevel: 0,
-            sourceOrigin: MTLOrigin(x: x0, y: y0, z: 0),
-            sourceSize: MTLSize(width: regionW, height: regionH, depth: 1),
+            sourceOrigin: MTLOrigin(x: blockX, y: blockY, z: 0),
+            sourceSize: MTLSize(width: blockW, height: blockH, depth: 1),
             to: sampleBuffer,
             destinationOffset: 0,
             destinationBytesPerRow: bytesPerRow,
-            destinationBytesPerImage: bytesPerRow * regionH
+            destinationBytesPerImage: bytesPerRow * blockH
         )
         blit.endEncoding()
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
 
-        let depths = sampleBuffer.contents().bindMemory(to: Float.self, capacity: sampleCount)
-        // Prefer closest screen-space hit; ties break toward nearer camera depth.
-        var bestX = pixelX
-        var bestY = pixelY
-        var bestScreenDist2 = Int.max
-        var bestDepth: Float = .greatestFiniteMagnitude
-        var found = false
-        for row in 0..<regionH {
-            for col in 0..<regionW {
-                let d = depths[row * regionW + col]
-                guard d.isFinite, d > 1e-5, d < 1.0 - 1e-5 else { continue }
-                let sx = x0 + col
-                let sy = y0 + row
-                let dx = sx - pixelX
-                let dy = sy - pixelY
-                let screenDist2 = dx * dx + dy * dy
-                if screenDist2 < bestScreenDist2
-                    || (screenDist2 == bestScreenDist2 && d < bestDepth) {
-                    bestScreenDist2 = screenDist2
-                    bestDepth = d
-                    bestX = sx
-                    bestY = sy
-                    found = true
+        let halves = sampleBuffer.contents().bindMemory(to: UInt16.self, capacity: blockW * blockH * 4)
+        func depthAt(_ x: Int, _ y: Int, _ trial: Int) -> Float? {
+            let localX = x - blockX
+            let localY = y - blockY
+            guard localX >= 0, localX < blockW, localY >= 0, localY < blockH else { return nil }
+            return Self.halfToFloat(halves[(localY * blockW + localX) * 4 + trial])
+        }
+
+        // `surfaceDepth`: SURFACE_OPACITY quantile of the nearest survivors over a disc.
+        var samples: [Float] = []
+        samples.reserveCapacity(13 * SurfacePick.trials)
+        let r = SurfacePick.radiusPx
+        for dy in -r...r {
+            for dx in -r...r {
+                if dx * dx + dy * dy > r * r { continue }
+                for trial in 0..<SurfacePick.trials {
+                    if let depth = depthAt(screenX + dx, screenY + dy, trial) {
+                        samples.append(depth)
+                    }
                 }
             }
         }
-        guard found else { return nil }
+        guard !samples.isEmpty else { return nil }
+        samples.sort()
+        // SuperSplat: `samples[Math.max(0, Math.ceil(n * SURFACE_OPACITY) - 1)]`
+        let index = max(0, Int((Double(samples.count) * SurfacePick.opacity).rounded(.up)) - 1)
+        let normalizedDepth = samples[index]
+        guard normalizedDepth.isFinite, normalizedDepth < 1, normalizedDepth >= 0 else { return nil }
 
-        let ndcX = (2.0 * Float(bestX) + 1.0) / Float(width) - 1.0
-        let ndcY = 1.0 - (2.0 * Float(bestY) + 1.0) / Float(height)
-        let clip = SIMD4<Float>(ndcX, ndcY, bestDepth, 1)
-        let invViewProjection = (lastProjectionMatrix * lastViewMatrix).inverse
-        let worldHomogeneous = invViewProjection * clip
-        guard abs(worldHomogeneous.w) > 1e-6 else { return nil }
-        let world = worldHomogeneous.xyz / worldHomogeneous.w
-        guard world.x.isFinite, world.y.isFinite, world.z.isFinite else { return nil }
-        return world
-    }
-
-    private func ensurePickTargets(width: Int, height: Int) -> (color: MTLTexture, depth: MTLTexture)? {
-        guard width > 0, height > 0 else { return nil }
-        if let color = pickColorTexture, let depth = pickDepthTexture,
-           color.width == width, color.height == height,
-           depth.width == width, depth.height == height {
-            return (color, depth)
-        }
-
-        let colorDesc = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .r8Unorm,
-            width: width,
-            height: height,
-            mipmapped: false
+        // Exact SuperSplat `getWorldPoint` (perspective), Metal NDC z in [0,1].
+        let ndcZ = (far * normalizedDepth) / (normalizedDepth * (far - near) + near)
+        guard ndcZ.isFinite, ndcZ >= 0, ndcZ <= 1 else { return nil }
+        let clip = SIMD4<Float>(
+            Float(screenX) / Float(width) * 2 - 1,
+            (1 - Float(screenY) / Float(height)) * 2 - 1,
+            ndcZ,
+            1
         )
-        colorDesc.usage = [.renderTarget]
-        colorDesc.storageMode = .private
-
-        let depthDesc = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .depth32Float,
-            width: width,
-            height: height,
-            mipmapped: false
-        )
-        depthDesc.usage = [.renderTarget]
-        depthDesc.storageMode = .private
-
-        guard let color = device.makeTexture(descriptor: colorDesc),
-              let depth = device.makeTexture(descriptor: depthDesc) else {
-            return nil
-        }
-        color.label = "Pick Color"
-        depth.label = "Pick Depth"
-        pickColorTexture = color
-        pickDepthTexture = depth
-        return (color, depth)
+        let invViewProj = (proj * view).inverse
+        let worldH = invViewProj * clip
+        guard worldH.w.isFinite, abs(worldH.w) > 1e-8 else { return nil }
+        let point = worldH.xyz / worldH.w
+        guard point.x.isFinite, point.y.isFinite, point.z.isFinite else { return nil }
+        return point
     }
 
     func draw(in view: MTKView) {

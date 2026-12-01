@@ -49,6 +49,9 @@ enum Constants {
     static let stairEdgePadding: Float = 0.15
     /// Default floor height when not on a stair region.
     static let cameraGroundY: Float = 0
+    /// Near/far used for perspective projection and SuperSplat `pickSurface` unproject.
+    static let pickNearClip: Float = 0.001
+    static let pickFarClip: Float = 500.0
 #endif
     /// Half-band (meters) around a collision layer's floor Y where that layer applies.
     static let collisionFloorHalfHeight: Float = 0.45

@@ -2,33 +2,240 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self' http://127.0.0.1:* data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:* data: blob:; frame-src http://127.0.0.1:*; worker-src 'self' blob:;"
-    />
     <title>SplatStitch</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <header class="top">
-      <div class="brand">
-        <strong>SplatStitch</strong>
-        <span id="status">Looking for your WindowsApp splats…</span>
-      </div>
-      <div class="controls">
-        <select id="source" title="Source PLY"></select>
-        <nav class="tabs" id="tabs">
-          <button type="button" data-view="full" class="active">Full</button>
-          <button type="button" data-view="left" disabled>Left</button>
-          <button type="button" data-view="right" disabled>Right</button>
-          <button type="button" data-view="joined" disabled>Joined</button>
-        </nav>
-      </div>
-    </header>
-    <main>
-      <iframe id="viewer" title="Splat viewer" allow="fullscreen; pointer-lock"></iframe>
-      <div id="overlay" class="overlay">Loading…</div>
-    </main>
-    <script src="./app.js"></script>
+    <div class="app">
+      <aside class="side" id="side">
+        <header class="brand">
+          <strong>SplatStitch</strong>
+          <span>Load · align · stitch · export</span>
+        </header>
+
+        <section class="block">
+          <div class="block-head">
+            <h2>Scans</h2>
+            <div class="links">
+              <button type="button" class="link" id="openProjBtn">Open alignment…</button>
+              <button type="button" class="link" id="saveProjBtn">Save alignment…</button>
+            </div>
+          </div>
+          <button type="button" class="primary wide" id="addBtn">+ Add PLY files…</button>
+          <ul class="scan-list" id="scanList"></ul>
+          <div class="empty" id="emptyHint">
+            <p>Drop <b>.ply</b> splat files here, or click <b>Add PLY files</b>.</p>
+            <p>The first scan is the <b>reference</b>; the others get aligned to it.</p>
+            <p>
+              <button type="button" class="link" id="demoBtn">Try it with two demo scans</button>
+              <span id="restoreWrap" hidden> · <button type="button" class="link" id="restoreBtn">Restore last session</button></span>
+            </p>
+          </div>
+        </section>
+
+        <section class="block" id="placePanel" hidden>
+          <div class="block-head">
+            <h2>Placement · <span id="selName" class="sel-name"></span></h2>
+            <div class="links">
+              <button type="button" class="link" id="undoBtn" title="Undo (Ctrl/Cmd+Z)">Undo</button>
+              <button type="button" class="link" id="resetBtn">Reset</button>
+            </div>
+          </div>
+          <div class="sizer">
+            <span class="lab">Size</span>
+            <input type="range" id="sizeRange" min="-1" max="1" step="0.001" value="0" />
+            <input type="number" step="0.01" min="0.001" data-k="s" title="Uniform scale (1 = original)" />
+          </div>
+
+          <div class="pad">
+            <div class="pad-move">
+              <button type="button" data-n="up" title="Raise (O)">⤒</button>
+              <button type="button" data-n="fwd" title="Push away from you (I)">↑</button>
+              <button type="button" data-n="down" title="Lower (U)">⤓</button>
+              <button type="button" data-n="left" title="Move left (J)">←</button>
+              <button type="button" data-n="back" title="Pull toward you (K)">↓</button>
+              <button type="button" data-n="right" title="Move right (L)">→</button>
+            </div>
+            <div class="pad-side">
+              <button type="button" data-n="smaller" title="Smaller (−)">− Smaller</button>
+              <button type="button" data-n="bigger" title="Bigger (=)">Bigger +</button>
+            </div>
+          </div>
+          <div class="rot">
+            <span class="lab" title="Around the up axis — like turning on the spot">Turn · Y</span>
+            <button type="button" data-n="yL" title="Turn left around Y ([)">⟲</button>
+            <button type="button" data-n="yR" title="Turn right around Y (])">⟳</button>
+            <span class="lab" title="Around the left–right axis — tips the scan forward / back">Tilt · X</span>
+            <button type="button" data-n="xL" title="Tilt back around X (;)">⟲</button>
+            <button type="button" data-n="xR" title="Tilt forward around X (')">⟳</button>
+            <span class="lab" title="Around the front–back axis — rolls the scan left / right">Roll · Z</span>
+            <button type="button" data-n="zL" title="Roll left around Z (,)">⟲</button>
+            <button type="button" data-n="zR" title="Roll right around Z (.)">⟳</button>
+          </div>
+          <label class="field inline">Step
+            <select id="stepSelect">
+              <option value="0">fine · 1 cm · 0.5° · 1%</option>
+              <option value="1" selected>normal · 5 cm · 2° · 3%</option>
+              <option value="2">big · 25 cm · 10° · 10%</option>
+            </select>
+          </label>
+
+          <div class="row wrap">
+            <button type="button" class="small" id="besideBtn" title="Put this scan right next to the other scans, floors lined up">Place next to the others</button>
+            <button type="button" class="small" id="toViewBtn" title="Move this scan in front of you">Bring in front of me</button>
+          </div>
+
+          <details class="exact">
+            <summary>Exact numbers</summary>
+            <div class="xform">
+              <span class="lab">Move</span>
+              <input type="number" step="0.01" data-k="px" title="X" />
+              <input type="number" step="0.01" data-k="py" title="Y" />
+              <input type="number" step="0.01" data-k="pz" title="Z" />
+              <span class="lab">Turn °</span>
+              <input type="number" step="1" data-k="rx" title="Around X" />
+              <input type="number" step="1" data-k="ry" title="Around Y" />
+              <input type="number" step="1" data-k="rz" title="Around Z" />
+            </div>
+          </details>
+          <p class="hint">
+            Keys for the selected scan: <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> move, <kbd>U</kbd>/<kbd>O</kbd> down/up,
+            <kbd>[</kbd>/<kbd>]</kbd> turn (Y), <kbd>;</kbd>/<kbd>'</kbd> tilt (X), <kbd>,</kbd>/<kbd>.</kbd> roll (Z),
+            <kbd>−</kbd>/<kbd>=</kbd> size. Or hold <kbd>Alt/⌥</kbd> and drag it in the view
+            (<kbd>Alt/⌥</kbd>+<kbd>Shift</kbd>-drag: sideways turns around Y, up/down tilts around X). Size and turn work around the scan's own middle.
+          </p>
+        </section>
+
+        <section class="block" id="cleanPanel" hidden>
+          <div class="block-head">
+            <h2>Clean up · <span id="cleanName" class="sel-name"></span></h2>
+            <div class="links">
+              <button type="button" class="link" id="undoDelBtn" title="Bring back the last deleted splats">Undo delete</button>
+              <button type="button" class="link" id="restoreAllBtn" title="Bring back every deleted splat of this scan">Restore all</button>
+            </div>
+          </div>
+          <p class="hint">
+            Pick a tool, then drag over the bits you don't want (floaters, the sky, the other room) and press
+            <b>Delete</b>. Like SuperSplat, a selection cuts through everything behind it.
+          </p>
+          <div class="tools">
+            <button type="button" data-tool="rect" title="Box select (B)">▭ Box</button>
+            <button type="button" data-tool="lasso" title="Lasso select">✎ Lasso</button>
+            <button type="button" data-tool="brush" title="Brush select (P)">● Brush</button>
+          </div>
+          <button type="button" class="wide keep-tool" data-tool="keep" title="Click the outer corners of the area to keep (K)">⬠ Keep area — mark the corners, cut the rest</button>
+          <div class="keep-box" id="keepRow" hidden>
+            <p class="hint" id="keepHint">Click the outer corners of the area to keep — left corner, right corner, and so on (3 or more). Everything outside, at any height, is cut away.</p>
+            <label class="field inline">Extra margin
+              <input type="number" id="keepMargin" step="0.01" min="0" value="0.05" />
+            </label>
+            <div class="row wrap">
+              <button type="button" class="small" id="keepUndoBtn" title="Remove the last point (Backspace)">Undo point</button>
+              <button type="button" class="small" id="keepClearBtn">Clear points</button>
+            </div>
+            <button type="button" class="danger wide" id="keepCutBtn" disabled title="Keep only the marked area (Enter)">Cut — keep only the marked area</button>
+          </div>
+          <div class="sizer" id="brushRow" hidden>
+            <span class="lab">Brush</span>
+            <input type="range" id="brushSize" min="4" max="160" value="30" />
+            <span class="lab" id="brushVal">30 px</span>
+          </div>
+          <div class="seg" id="opSeg">
+            <button type="button" data-op="set" class="active" title="Each drag makes a new selection">New</button>
+            <button type="button" data-op="add" title="Hold Shift while dragging">Add <kbd>⇧</kbd></button>
+            <button type="button" data-op="remove" title="Hold Ctrl / ⌘ while dragging">Remove <kbd>⌘</kbd></button>
+          </div>
+          <div class="row wrap">
+            <button type="button" class="small" id="selAllBtn">Select all</button>
+            <button type="button" class="small" id="invertBtn" title="Select everything that is not selected — e.g. box the part to keep, invert, delete">Invert</button>
+            <button type="button" class="small" id="clearSelBtn">Clear selection</button>
+          </div>
+          <button type="button" class="danger wide" id="deleteBtn" disabled>Delete selected</button>
+          <p class="hint" id="cleanStatus"></p>
+
+          <div class="hide-box">
+            <button type="button" class="wide" id="hideUnderBtn" disabled title="Remove the parts of the other scans that sit under / inside the selected scan">Hide under</button>
+            <label class="field inline">Overlap tolerance
+              <input type="number" id="hideRadius" step="0.01" min="0.005" value="0.1" title="How close (scene units — metres for metric scans) another scan's splats must be to the selected scan to be hidden" />
+            </label>
+            <p class="hint" id="hideUnderHint"></p>
+          </div>
+        </section>
+
+        <section class="block" id="alignPanel" hidden>
+          <h2>Align</h2>
+          <h3><span class="step">1</span> Match points <span class="muted">(rough)</span></h3>
+          <p class="hint" id="pairIntro">
+            Click the same spot on both scans — a corner, a door frame, a light switch. 3 or more pairs, spread out.
+          </p>
+          <div class="row">
+            <button type="button" id="pickBtn">Pick matching points</button>
+            <button type="button" class="link" id="clearPairsBtn">Clear</button>
+          </div>
+          <ol class="pairs" id="pairList"></ol>
+          <label class="check"><input type="checkbox" id="allowScale" /> The scans may be different sizes</label>
+          <button type="button" id="pairAlignBtn" disabled>Align from points</button>
+
+          <h3><span class="step">2</span> Fine-tune <span class="muted">(automatic)</span></h3>
+          <label class="field">Line up with
+            <select id="refSelect"></select>
+          </label>
+          <label class="field">It is currently off by
+            <select id="tolSelect">
+              <option value="0.015">a little (a few cm / degrees)</option>
+              <option value="0.04" selected>some (placed by eye)</option>
+              <option value="0.1">a lot</option>
+            </select>
+          </label>
+          <button type="button" id="icpBtn">Fine-tune alignment</button>
+          <p class="hint" id="icpResult"></p>
+        </section>
+
+        <section class="block" id="exportPanel">
+          <h2>Export</h2>
+          <label class="check"><input type="checkbox" id="trimCheck" /> Remove duplicate splats where scans overlap</label>
+          <label class="field" id="trimRow" hidden>Overlap tolerance
+            <input type="number" id="trimRadius" step="0.005" min="0.001" value="0.03" />
+          </label>
+          <p class="hint" id="trimHint" hidden>
+            Where scans overlap, splats from scans higher in the list win. Tolerance is in scene units (metres for metric scans).
+          </p>
+          <button type="button" class="primary wide" id="exportBtn" disabled>Export stitched PLY…</button>
+          <div class="result" id="exportResult" hidden></div>
+        </section>
+      </aside>
+
+      <main class="stage" id="stage">
+        <div id="viewer" class="viewer"></div>
+        <canvas id="overlay" class="overlay"></canvas>
+        <div class="toolbar">
+          <select id="speedSelect" title="Walk speed">
+            <option value="1">Walk slow</option>
+            <option value="3.5" selected>Walk normal</option>
+            <option value="8">Walk fast</option>
+          </select>
+          <button type="button" id="startBtn" title="Back to the start point (R)">Start point</button>
+          <button type="button" id="frameBtn" title="Step back to see every scan (F)">Overview</button>
+          <button type="button" id="flipBtn" title="Turn the view upside down if scans look inverted">Flip view</button>
+        </div>
+        <div class="banner" id="banner" hidden>
+          <span id="bannerText"></span>
+          <button type="button" class="link" id="bannerCancel">Done</button>
+        </div>
+        <div class="busy" id="busy" hidden>
+          <span id="busyText">Working…</span>
+          <div class="bar"><i id="busyBar"></i></div>
+        </div>
+        <div class="help">
+          <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows walk · <kbd>Q</kbd><kbd>E</kbd> down/up · <kbd>Shift</kbd> sprint · drag to look · scroll to step · double-click to face a spot
+        </div>
+        <div class="sprint" id="sprint" hidden>SPRINT</div>
+        <div class="toasts" id="toasts"></div>
+        <div class="drop" id="drop" hidden>Drop PLY files to add them</div>
+        <div class="boot" id="boot">Starting viewer…</div>
+      </main>
+    </div>
+    <script type="module" src="./app.js"></script>
   </body>
 </html>
