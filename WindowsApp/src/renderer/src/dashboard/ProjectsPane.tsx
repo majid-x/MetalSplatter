@@ -16,7 +16,8 @@ export function ProjectsPane({
   searchText,
   onRetry,
   onOpenProject,
-  onOpenLocalFile
+  onOpenLocalFile,
+  onAccessChange
 }: {
   projects: RemoteProject[]
   isLoading: boolean
@@ -25,6 +26,7 @@ export function ProjectsPane({
   onRetry: () => void
   onOpenProject: (project: RemoteProject) => void
   onOpenLocalFile: (filePath: string, fileName: string) => void
+  onAccessChange?: (projectId: string, access: string[]) => void
 }) {
   const [dragging, setDragging] = useState(false)
   const [dropError, setDropError] = useState<string | null>(null)
@@ -133,6 +135,7 @@ export function ProjectsPane({
               key={project.id}
               project={project}
               onOpen={() => onOpenProject(project)}
+              onAccessChange={onAccessChange}
             />
           ))}
         </div>

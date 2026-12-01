@@ -8,6 +8,13 @@ DerivedData/
 .build
 Package.resolved
 
+# Secrets / local env
+.env
+.env.*
+!.env.example
+supabase/.env
+supabase/.env.*
+
 # Windows Electron app — never commit deps or packaged EXEs (GitHub 100MB limit)
 WindowsApp/node_modules/
 WindowsApp/out/

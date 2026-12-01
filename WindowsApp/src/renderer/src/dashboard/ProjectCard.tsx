@@ -1,21 +1,30 @@
 import { useEffect, useState } from 'react'
+import { useAuth } from '../auth/AuthContext'
 import { formatBytes } from '../lib/formatBytes'
 import { buildProjectWebUrl } from '../lib/projectWebUrl'
 import { useDownloads } from '../projects/DownloadContext'
+import { isProjectOwner } from '../projects/projectAccess'
 import { projectAccent, projectCategoryLabel, type RemoteProject } from '../projects/types'
+import { ShareAccessModal } from './ShareAccessModal'
 
 export function ProjectCard({
   project,
-  onOpen
+  onOpen,
+  onAccessChange
 }: {
   project: RemoteProject
   onOpen: () => void
+  onAccessChange?: (projectId: string, access: string[]) => void
 }) {
+  const auth = useAuth()
   const downloads = useDownloads()
   const [from, to] = projectAccent(project.id)
   const status = downloads.statusFor(project.id)
   const [cached, setCached] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const ownsProject = isProjectOwner(project, auth.userId)
+  const sharedBadge = !ownsProject
 
   useEffect(() => {
     let alive = true
@@ -30,7 +39,8 @@ export function ProjectCard({
   const progress = status.state === 'downloading' ? status.progress : null
 
   let statusLabel = 'Cloud project'
-  if (cached) statusLabel = 'Ready offline'
+  if (sharedBadge) statusLabel = 'Shared with you'
+  if (cached) statusLabel = sharedBadge ? 'Shared · Ready offline' : 'Ready offline'
   else if (status.state === 'downloading') {
     statusLabel = progress?.totalBytes
       ? `Downloading ${Math.round((progress.receivedBytes / progress.totalBytes) * 100)}%`
@@ -119,6 +129,17 @@ export function ProjectCard({
                 >
                   Open in web
                 </button>
+                {ownsProject && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      setShareOpen(true)
+                    }}
+                  >
+                    Share access
+                  </button>
+                )}
                 {status.state === 'downloading' && (
                   <button
                     type="button"
@@ -150,11 +171,24 @@ export function ProjectCard({
 
       <button type="button" className="project-meta" onClick={onOpen}>
         <span className="project-name">{project.name}</span>
-        <span className="project-category">{projectCategoryLabel(project)}</span>
+        <span className="project-category">
+          {sharedBadge ? 'Shared' : projectCategoryLabel(project)}
+        </span>
         <span className="project-open" aria-hidden>
           ↗
         </span>
       </button>
+
+      {shareOpen && auth.userId && (
+        <ShareAccessModal
+          project={project}
+          currentUserId={auth.userId}
+          onClose={() => setShareOpen(false)}
+          onAccessChange={(projectId, access) => {
+            onAccessChange?.(projectId, access)
+          }}
+        />
+      )}
     </article>
   )
 }

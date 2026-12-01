@@ -30,12 +30,15 @@ export function useProjectLibrary(userId: string | null) {
     setErrorMessage(null)
 
     try {
+      const uid = userId.toLowerCase()
+      // Owned by me OR my user id is in the access jsonb array.
+      const accessContains = JSON.stringify([uid])
       const { data, error } = await supabase
         .from('projects')
         .select(
-          'id, user_id, project_name, project_url, photo_api, spz, calibration, measur_factor, move_speed, created_at'
+          'id, user_id, project_name, project_url, photo_api, spz, calibration, measur_factor, move_speed, created_at, access'
         )
-        .eq('user_id', userId.toLowerCase())
+        .or(`user_id.eq.${uid},access.cs.${accessContains}`)
         .order('created_at', { ascending: false })
 
       if (error) throw error
@@ -66,5 +69,13 @@ export function useProjectLibrary(userId: string | null) {
     setIsLoading(false)
   }, [])
 
-  return { projects, isLoading, errorMessage, refresh, clear }
+  const updateAccess = useCallback((projectId: string, access: string[]) => {
+    setProjects((current) =>
+      current.map((project) =>
+        project.id === projectId ? { ...project, access } : project
+      )
+    )
+  }, [])
+
+  return { projects, isLoading, errorMessage, refresh, clear, updateAccess }
 }
