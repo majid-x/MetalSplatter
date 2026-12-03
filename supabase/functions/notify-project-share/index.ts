@@ -6,11 +6,17 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
 }
 
+const DOWNLOAD_LINKS = {
+  windows: 'https://apps.microsoft.com/detail/9p3p9sjvr6gh',
+  ios: 'https://apps.apple.com/pk/app/vroomk/id6817825552'
+}
+
 type NotifyBody = {
   toEmail?: string
   projectName?: string
   projectId?: string
   ownerEmail?: string | null
+  isNewUser?: boolean
 }
 
 Deno.serve(async (req) => {
@@ -56,16 +62,32 @@ Deno.serve(async (req) => {
     }
 
     const ownerEmail = (body.ownerEmail?.trim() || user.email || 'a Vroomk user').trim()
-    const subject = `You've been given access to ${projectName}`
-    const text = [
-      `Hi,`,
-      ``,
-      `${ownerEmail} shared the project "${projectName}" with you on Vroomk.`,
-      ``,
-      `Open the Vroomk app and sign in with this email to see it in your project list.`,
-      ``,
-      `— Vroomk`
-    ].join('\n')
+    const isNewUser = body.isNewUser === true
+    const subject = isNewUser
+      ? `You're invited to view ${projectName} on Vroomk`
+      : `You've been given access to ${projectName}`
+    const text = isNewUser
+      ? [
+          `Hi,`,
+          ``,
+          `${ownerEmail} shared the project "${projectName}" with you on Vroomk.`,
+          ``,
+          `Download the app, create an account with this same email, and the project will show up automatically:`,
+          ``,
+          `Windows: ${DOWNLOAD_LINKS.windows}`,
+          `Mac/iOS: ${DOWNLOAD_LINKS.ios}`,
+          ``,
+          `— Vroomk`
+        ].join('\n')
+      : [
+          `Hi,`,
+          ``,
+          `${ownerEmail} shared the project "${projectName}" with you on Vroomk.`,
+          ``,
+          `Open the Vroomk app and sign in with this email to see it in your project list.`,
+          ``,
+          `— Vroomk`
+        ].join('\n')
 
     const client = new SMTPClient({
       connection: {

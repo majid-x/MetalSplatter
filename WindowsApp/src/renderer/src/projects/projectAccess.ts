@@ -1,23 +1,40 @@
 import { supabase } from '../lib/supabase'
 import type { RemoteProject } from './types'
 
-export function normalizeAccessIds(raw: unknown): string[] {
+/** access jsonb stores user uuids and pending invite emails together. */
+export function normalizeAccessEntries(raw: unknown): string[] {
   if (!Array.isArray(raw)) return []
-  const ids: string[] = []
+  const entries: string[] = []
   for (const entry of raw) {
     if (typeof entry === 'string' && entry.trim()) {
-      ids.push(entry.trim().toLowerCase())
+      entries.push(entry.trim().toLowerCase())
       continue
     }
     if (entry && typeof entry === 'object') {
       const record = entry as Record<string, unknown>
       const id = record.user_id ?? record.userId ?? record.id
       if (typeof id === 'string' && id.trim()) {
-        ids.push(id.trim().toLowerCase())
+        entries.push(id.trim().toLowerCase())
       }
     }
   }
-  return [...new Set(ids)]
+  return [...new Set(entries)]
+}
+
+export function isPendingAccessEntry(value: string): boolean {
+  return value.includes('@')
+}
+
+export function accessUserIds(access: string[]): string[] {
+  return access.filter((value) => !isPendingAccessEntry(value))
+}
+
+export function accessPendingEmails(access: string[]): string[] {
+  return access.filter((value) => isPendingAccessEntry(value))
+}
+
+export function isValidShareEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
 }
 
 export function isProjectOwner(project: RemoteProject, userId: string | null): boolean {
@@ -70,7 +87,9 @@ export async function searchUsersByEmail(
 }
 
 export async function lookupUserEmails(userIds: string[]): Promise<Map<string, string>> {
-  const unique = [...new Set(userIds.map((id) => id.toLowerCase()).filter(Boolean))]
+  const unique = [
+    ...new Set(userIds.map((id) => id.toLowerCase()).filter((id) => id && !isPendingAccessEntry(id)))
+  ]
   const map = new Map<string, string>()
   if (unique.length === 0) return map
 
@@ -93,72 +112,104 @@ export async function lookupUserEmails(userIds: string[]): Promise<Map<string, s
   return map
 }
 
-export async function setProjectAccess(projectId: string, accessIds: string[]): Promise<string[]> {
-  const normalized = [...new Set(accessIds.map((id) => id.toLowerCase()).filter(Boolean))]
+export type ProjectShareState = {
+  access: string[]
+}
+
+async function setProjectAccess(
+  projectId: string,
+  accessEntries: string[]
+): Promise<ProjectShareState> {
+  const access = normalizeAccessEntries(accessEntries)
 
   const { data, error } = await supabase
     .from('projects')
-    .update({ access: normalized })
+    .update({ access })
     .eq('id', projectId)
     .select('access')
     .single()
 
   if (error) throw error
-  return normalizeAccessIds(data?.access)
+  return { access: normalizeAccessEntries(data?.access) }
 }
 
 export async function grantProjectAccess(
   project: RemoteProject,
-  targetUserId: string
-): Promise<string[]> {
-  const next = normalizeAccessIds([...project.access, targetUserId])
-  if (next.includes(project.userId)) {
-    // Never put the owner into access — ownership is user_id.
-    const withoutOwner = next.filter((id) => id !== project.userId)
-    return setProjectAccess(project.id, withoutOwner)
-  }
+  targetUserId: string,
+  invitedEmail?: string
+): Promise<ProjectShareState> {
+  const emailKey = invitedEmail?.trim().toLowerCase()
+  const next = normalizeAccessEntries([
+    ...project.access.filter((value) => value !== emailKey),
+    targetUserId
+  ]).filter((id) => id !== project.userId)
+  return setProjectAccess(project.id, next)
+}
+
+export async function grantPendingProjectAccess(
+  project: RemoteProject,
+  email: string
+): Promise<ProjectShareState> {
+  const next = normalizeAccessEntries([...project.access, email]).filter(
+    (value) => value !== project.userId
+  )
   return setProjectAccess(project.id, next)
 }
 
 export async function revokeProjectAccess(
   project: RemoteProject,
   targetUserId: string
-): Promise<string[]> {
+): Promise<ProjectShareState> {
   const target = targetUserId.toLowerCase()
   const next = project.access.filter((id) => id !== target)
   return setProjectAccess(project.id, next)
 }
 
-/** Best-effort invite email. Grant already succeeded if this fails. */
+export async function revokePendingProjectAccess(
+  project: RemoteProject,
+  email: string
+): Promise<ProjectShareState> {
+  const target = email.trim().toLowerCase()
+  const next = project.access.filter((value) => value !== target)
+  return setProjectAccess(project.id, next)
+}
+
+/** Move pending email invites onto this user's access id after signup/login. */
+export async function claimPendingProjectAccess(): Promise<number> {
+  const { data, error } = await supabase.rpc('claim_pending_project_access')
+  if (error) throw error
+  return typeof data === 'number' ? data : 0
+}
+
 export async function notifyProjectShareEmail(params: {
   toEmail: string
   projectName: string
   projectId: string
   ownerEmail?: string | null
+  isNewUser?: boolean
 }): Promise<void> {
   const payload = {
     toEmail: params.toEmail.trim(),
     projectName: params.projectName,
     projectId: params.projectId,
-    ownerEmail: params.ownerEmail?.trim() || null
+    ownerEmail: params.ownerEmail?.trim() || null,
+    isNewUser: params.isNewUser === true
   }
 
-  // Windows: Gmail SMTP via Electron main (WindowsApp/.env SMTP_*).
   if (typeof window !== 'undefined' && window.avgs?.mail?.notifyProjectShare) {
     try {
       await window.avgs.mail.notifyProjectShare({
         toEmail: payload.toEmail,
         projectName: payload.projectName,
-        ownerEmail: payload.ownerEmail
+        ownerEmail: payload.ownerEmail,
+        isNewUser: payload.isNewUser
       })
       return
     } catch (mailError) {
-      // Fall through to Edge Function if local SMTP fails.
       console.warn('Local share mail failed, trying Edge Function', mailError)
     }
   }
 
-  // Mac / cloud: Edge Function (see supabase/DEPLOY_SHARE_EMAIL.md).
   const { error } = await supabase.functions.invoke('notify-project-share', {
     body: payload
   })

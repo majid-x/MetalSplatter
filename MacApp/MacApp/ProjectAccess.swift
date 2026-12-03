@@ -4,22 +4,25 @@ import Supabase
 enum ProjectAccess {
     private static var client: SupabaseClient { SupabaseConfig.client }
 
-    static func normalizeAccessIds(_ raw: Any?) -> [UUID] {
-        guard let array = raw as? [Any] else { return [] }
-        var ids: [UUID] = []
-        for entry in array {
-            if let text = entry as? String, let id = UUID(uuidString: text) {
-                ids.append(id)
-                continue
-            }
-            if let dict = entry as? [String: Any] {
-                let value = dict["user_id"] ?? dict["userId"] ?? dict["id"]
-                if let text = value as? String, let id = UUID(uuidString: text) {
-                    ids.append(id)
-                }
-            }
-        }
-        return Array(Set(ids))
+    struct ShareState {
+        let access: [String]
+    }
+
+    static func normalizeAccessEntries(_ entries: [String]) -> [String] {
+        Array(Set(entries.map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }.filter { !$0.isEmpty }))
+    }
+
+    static func isPendingAccessEntry(_ value: String) -> Bool {
+        value.contains("@")
+    }
+
+    static func isValidShareEmail(_ email: String) -> Bool {
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let at = trimmed.firstIndex(of: "@") else { return false }
+        let domain = trimmed[trimmed.index(after: at)...]
+        return domain.contains(".")
     }
 
     static func isOwner(_ project: RemoteProject, userId: UUID?) -> Bool {
@@ -76,7 +79,10 @@ enum ProjectAccess {
         }
 
         let rows: [UserEmailRow] = try await client
-            .rpc("lookup_user_emails", params: LookupEmailsParams(p_user_ids: unique.map { $0.uuidString.lowercased() }))
+            .rpc(
+                "lookup_user_emails",
+                params: LookupEmailsParams(p_user_ids: unique.map { $0.uuidString.lowercased() })
+            )
             .execute()
             .value
 
@@ -95,44 +101,76 @@ enum ProjectAccess {
         let access: [String]?
     }
 
-    static func setAccess(projectId: UUID, accessIds: [UUID]) async throws -> [UUID] {
-        let normalized = Array(Set(accessIds)).map { $0.uuidString.lowercased() }
+    static func setAccess(projectId: UUID, entries: [String]) async throws -> ShareState {
+        let access = normalizeAccessEntries(entries)
         let rows: [AccessUpdateRow] = try await client
             .from("projects")
-            .update(AccessUpdatePayload(access: normalized))
+            .update(AccessUpdatePayload(access: access))
             .eq("id", value: projectId.uuidString.lowercased())
             .select("access")
             .execute()
             .value
 
-        guard let first = rows.first else { return accessIds }
-        return (first.access ?? []).compactMap { UUID(uuidString: $0) }
+        guard let first = rows.first else {
+            return ShareState(access: access)
+        }
+        return ShareState(access: normalizeAccessEntries(first.access ?? []))
     }
 
-    static func grant(project: RemoteProject, targetUserId: UUID) async throws -> [UUID] {
-        var next = Set(project.access)
-        next.insert(targetUserId)
-        next.remove(project.userId)
-        return try await setAccess(projectId: project.id, accessIds: Array(next))
+    static func grant(
+        project: RemoteProject,
+        targetUserId: UUID,
+        invitedEmail: String? = nil
+    ) async throws -> ShareState {
+        let emailKey = invitedEmail?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        var next = project.access.filter { $0 != emailKey }
+        next.append(targetUserId.uuidString.lowercased())
+        next = next.filter { $0 != project.userId.uuidString.lowercased() }
+        return try await setAccess(projectId: project.id, entries: next)
     }
 
-    static func revoke(project: RemoteProject, targetUserId: UUID) async throws -> [UUID] {
-        let next = project.access.filter { $0 != targetUserId }
-        return try await setAccess(projectId: project.id, accessIds: next)
+    static func grantPending(project: RemoteProject, email: String) async throws -> ShareState {
+        let next = normalizeAccessEntries(project.access + [email])
+            .filter { $0 != project.userId.uuidString.lowercased() }
+        return try await setAccess(projectId: project.id, entries: next)
     }
 
-    /// Best-effort invite email. Grant already succeeded if this fails.
+    static func revoke(project: RemoteProject, targetUserId: UUID) async throws -> ShareState {
+        let target = targetUserId.uuidString.lowercased()
+        let next = project.access.filter { $0 != target }
+        return try await setAccess(projectId: project.id, entries: next)
+    }
+
+    static func revokePending(project: RemoteProject, email: String) async throws -> ShareState {
+        let target = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let next = project.access.filter { $0 != target }
+        return try await setAccess(projectId: project.id, entries: next)
+    }
+
+    @discardableResult
+    static func claimPendingProjectAccess() async throws -> Int {
+        let value: Int = try await client
+            .rpc("claim_pending_project_access")
+            .execute()
+            .value
+        return value
+    }
+
     static func notifyShareEmail(
         toEmail: String,
         projectName: String,
         projectId: UUID,
-        ownerEmail: String?
+        ownerEmail: String?,
+        isNewUser: Bool
     ) async throws {
         struct Body: Encodable {
             let toEmail: String
             let projectName: String
             let projectId: String
             let ownerEmail: String?
+            let isNewUser: Bool
         }
 
         try await client.functions.invoke(
@@ -142,7 +180,8 @@ enum ProjectAccess {
                     toEmail: toEmail.trimmingCharacters(in: .whitespacesAndNewlines),
                     projectName: projectName,
                     projectId: projectId.uuidString.lowercased(),
-                    ownerEmail: ownerEmail
+                    ownerEmail: ownerEmail,
+                    isNewUser: isNewUser
                 )
             )
         )

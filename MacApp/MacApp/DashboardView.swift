@@ -81,8 +81,8 @@ struct DashboardView: View {
                 project: project,
                 currentUserId: authManager.userId ?? project.userId,
                 ownerEmail: authManager.email,
-                onAccessChange: { access in
-                    projectLibrary.updateAccess(projectId: project.id, access: access)
+                onAccessChange: { share in
+                    projectLibrary.updateAccess(projectId: project.id, access: share.access)
                     if let updated = projectLibrary.projects.first(where: { $0.id == project.id }) {
                         shareProject = updated
                     }

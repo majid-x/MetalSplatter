@@ -74,6 +74,7 @@ export interface AvgsMailBridge {
     toEmail: string
     projectName: string
     ownerEmail?: string | null
+    isNewUser?: boolean
   }) => Promise<void>
 }
 

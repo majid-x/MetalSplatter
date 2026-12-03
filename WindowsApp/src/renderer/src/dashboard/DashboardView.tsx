@@ -189,7 +189,7 @@ export function DashboardView() {
               setOpenedProject(project)
             }}
             onOpenLocalFile={(path, name) => void openLocalFile(path, name)}
-            onAccessChange={(projectId, access) => library.updateAccess(projectId, access)}
+            onAccessChange={(projectId, share) => library.updateAccess(projectId, share)}
           />
         )}
         {selectedTab === 'booking' && (

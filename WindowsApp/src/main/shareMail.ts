@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer'
 import { handle } from './ipc'
+import { appDownloadLinks } from '../shared/appDownloadLinks'
 import { MAIL_CHANNELS, type ProjectShareMailPayload } from '../shared/mailChannels'
 
 function smtpConfig(): { user: string; pass: string; from: string } | null {
@@ -11,6 +12,33 @@ function smtpConfig(): { user: string; pass: string; from: string } | null {
     pass,
     from: (process.env.SMTP_FROM || user).trim()
   }
+}
+
+function existingUserBody(owner: string, projectName: string): string {
+  return [
+    'Hi,',
+    '',
+    `${owner} shared the project "${projectName}" with you on Vroomk.`,
+    '',
+    'Open the Vroomk app and sign in with this email to see it in your project list.',
+    '',
+    '— Vroomk'
+  ].join('\n')
+}
+
+function newUserBody(owner: string, projectName: string): string {
+  return [
+    'Hi,',
+    '',
+    `${owner} shared the project "${projectName}" with you on Vroomk.`,
+    '',
+    'Download the app, create an account with this same email, and the project will show up automatically:',
+    '',
+    `Windows: ${appDownloadLinks.windows}`,
+    `Mac/iOS: ${appDownloadLinks.ios}`,
+    '',
+    '— Vroomk'
+  ].join('\n')
 }
 
 export async function sendProjectShareEmail(payload: ProjectShareMailPayload): Promise<void> {
@@ -26,6 +54,7 @@ export async function sendProjectShareEmail(payload: ProjectShareMailPayload): P
   }
 
   const owner = (payload.ownerEmail || 'a Vroomk user').trim()
+  const isNewUser = payload.isNewUser === true
   const transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
@@ -37,16 +66,10 @@ export async function sendProjectShareEmail(payload: ProjectShareMailPayload): P
   await transporter.sendMail({
     from: `Vroomk <${smtp.from}>`,
     to: toEmail,
-    subject: `You've been given access to ${projectName}`,
-    text: [
-      'Hi,',
-      '',
-      `${owner} shared the project "${projectName}" with you on Vroomk.`,
-      '',
-      'Open the Vroomk app and sign in with this email to see it in your project list.',
-      '',
-      '— Vroomk'
-    ].join('\n')
+    subject: isNewUser
+      ? `You're invited to view ${projectName} on Vroomk`
+      : `You've been given access to ${projectName}`,
+    text: isNewUser ? newUserBody(owner, projectName) : existingUserBody(owner, projectName)
   })
 }
 

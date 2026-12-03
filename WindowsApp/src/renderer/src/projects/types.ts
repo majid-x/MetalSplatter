@@ -12,7 +12,7 @@ export type RemoteProject = {
   hasMeasureFactor: boolean
   moveSpeed: number | null
   createdAt: string | null
-  /** User ids granted shared access (not the owner). */
+  /** Shared access entries: user uuids and pending invite emails. */
   access: string[]
 }
 
@@ -33,21 +33,21 @@ export type ProjectRow = {
 
 function normalizeAccess(raw: unknown): string[] {
   if (!Array.isArray(raw)) return []
-  const ids: string[] = []
+  const entries: string[] = []
   for (const entry of raw) {
     if (typeof entry === 'string' && entry.trim()) {
-      ids.push(entry.trim().toLowerCase())
+      entries.push(entry.trim().toLowerCase())
       continue
     }
     if (entry && typeof entry === 'object') {
       const record = entry as Record<string, unknown>
       const value = record.user_id ?? record.userId ?? record.id
       if (typeof value === 'string' && value.trim()) {
-        ids.push(value.trim().toLowerCase())
+        entries.push(value.trim().toLowerCase())
       }
     }
   }
-  return [...new Set(ids)]
+  return [...new Set(entries)]
 }
 
 export function mapProjectRow(row: ProjectRow): RemoteProject {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import type { ProjectShareState } from './projectAccess'
 import { mapProjectRow, type ProjectRow, type RemoteProject } from './types'
 
 function friendlyLibraryError(error: unknown): string {
@@ -69,10 +70,12 @@ export function useProjectLibrary(userId: string | null) {
     setIsLoading(false)
   }, [])
 
-  const updateAccess = useCallback((projectId: string, access: string[]) => {
+  const updateAccess = useCallback((projectId: string, share: ProjectShareState) => {
     setProjects((current) =>
       current.map((project) =>
-        project.id === projectId ? { ...project, access } : project
+        project.id === projectId
+          ? { ...project, access: share.access }
+          : project
       )
     )
   }, [])

@@ -1,4 +1,5 @@
 import { useMemo, useState, type DragEvent } from 'react'
+import type { ProjectShareState } from '../projects/projectAccess'
 import type { RemoteProject } from '../projects/types'
 import { ProjectCard } from './ProjectCard'
 
@@ -26,7 +27,7 @@ export function ProjectsPane({
   onRetry: () => void
   onOpenProject: (project: RemoteProject) => void
   onOpenLocalFile: (filePath: string, fileName: string) => void
-  onAccessChange?: (projectId: string, access: string[]) => void
+  onAccessChange?: (projectId: string, share: ProjectShareState) => void
 }) {
   const [dragging, setDragging] = useState(false)
   const [dropError, setDropError] = useState<string | null>(null)

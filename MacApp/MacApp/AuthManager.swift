@@ -71,6 +71,7 @@ final class AuthManager {
 
         if let session = response.session {
             self.session = session
+            await claimPendingInvitesBestEffort()
             return
         }
 
@@ -81,6 +82,7 @@ final class AuthManager {
     func signIn(email: String, password: String) async throws {
         statusMessage = nil
         session = try await client.auth.signIn(email: email, password: password)
+        await claimPendingInvitesBestEffort()
     }
 
     func signOut() async {
@@ -214,6 +216,14 @@ final class AuthManager {
         self.session = session
     }
 
+    private func claimPendingInvitesBestEffort() async {
+        do {
+            _ = try await ProjectAccess.claimPendingProjectAccess()
+        } catch {
+            // Invite claim is best-effort; project refresh still runs afterward.
+        }
+    }
+
     private func listenForAuthChanges() async {
         for await (event, session) in client.auth.authStateChanges {
             guard !Task.isCancelled else { return }
@@ -224,6 +234,9 @@ final class AuthManager {
             case .signedIn, .tokenRefreshed, .userUpdated:
                 if let session {
                     self.session = session
+                    if event == .signedIn {
+                        await claimPendingInvitesBestEffort()
+                    }
                 }
             case .signedOut:
                 // Ignore SDK auto-logout (expired token / refresh). Only clear on explicit Sign Out.
@@ -247,6 +260,7 @@ final class AuthManager {
 
         // Always keep a restored session so we don't flash the login screen.
         self.session = session
+        await claimPendingInvitesBestEffort()
 
         // Access token may be expired while the refresh token is still valid.
         if session.isExpired {

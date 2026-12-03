@@ -11,7 +11,16 @@ import {
 import type { Session } from '@supabase/supabase-js'
 import { accountApi } from '../lib/accountApi'
 import { supabase } from '../lib/supabase'
+import { claimPendingProjectAccess } from '../projects/projectAccess'
 import { AuthFlowError } from './errors'
+
+async function claimPendingInvitesBestEffort(): Promise<void> {
+  try {
+    await claimPendingProjectAccess()
+  } catch {
+    // Invite claim is best-effort; library refresh still runs afterward.
+  }
+}
 
 type AuthContextValue = {
   session: Session | null
@@ -60,6 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (event === 'INITIAL_SESSION') {
         if (nextSession) {
           setSession(nextSession)
+          await claimPendingInvitesBestEffort()
           const expiresAt = nextSession.expires_at ?? 0
           if (expiresAt * 1000 < Date.now()) {
             try {
@@ -79,7 +89,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        if (nextSession) setSession(nextSession)
+        if (nextSession) {
+          setSession(nextSession)
+          if (event === 'SIGNED_IN') {
+            await claimPendingInvitesBestEffort()
+          }
+        }
         return
       }
 
@@ -101,7 +116,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatusMessage(null)
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw error
-    if (data.session) setSession(data.session)
+    if (data.session) {
+      setSession(data.session)
+      await claimPendingInvitesBestEffort()
+    }
   }, [])
 
   const signUp = useCallback(async (fullName: string, email: string, password: string) => {
@@ -114,6 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error
     if (data.session) {
       setSession(data.session)
+      await claimPendingInvitesBestEffort()
       return
     }
     throw AuthFlowError.emailConfirmationRequired()
