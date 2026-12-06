@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthContext'
 import { formatBytes } from '../lib/formatBytes'
 import { buildProjectWebUrl } from '../lib/projectWebUrl'
 import { useDownloads } from '../projects/DownloadContext'
-import { isProjectOwner } from '../projects/projectAccess'
+import { isProjectOwner, type ProjectShareState } from '../projects/projectAccess'
 import { projectAccent, projectCategoryLabel, type RemoteProject } from '../projects/types'
 import { ShareAccessModal } from './ShareAccessModal'
 
@@ -14,7 +14,7 @@ export function ProjectCard({
 }: {
   project: RemoteProject
   onOpen: () => void
-  onAccessChange?: (projectId: string, access: string[]) => void
+  onAccessChange?: (projectId: string, share: ProjectShareState) => void
 }) {
   const auth = useAuth()
   const downloads = useDownloads()
@@ -184,8 +184,8 @@ export function ProjectCard({
           project={project}
           currentUserId={auth.userId}
           onClose={() => setShareOpen(false)}
-          onAccessChange={(projectId, access) => {
-            onAccessChange?.(projectId, access)
+          onAccessChange={(projectId, share) => {
+            onAccessChange?.(projectId, share)
           }}
         />
       )}

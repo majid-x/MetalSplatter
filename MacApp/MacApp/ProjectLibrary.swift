@@ -43,7 +43,7 @@ final class ProjectLibrary {
         isLoading = false
     }
 
-    func updateAccess(projectId: UUID, access: [UUID]) {
+    func updateAccess(projectId: UUID, access: [String]) {
         projects = projects.map { project in
             project.id == projectId ? project.withAccess(access) : project
         }

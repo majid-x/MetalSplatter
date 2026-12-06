@@ -17,8 +17,16 @@ struct RemoteProject: Identifiable, Hashable, Sendable {
     /// WASD walk speed in m/s from Supabase `move_speed`. Nil → app default (not nav.txt).
     let moveSpeed: Float?
     let createdAt: Date?
-    /// User ids granted shared access (not the owner). From `access` jsonb.
-    let access: [UUID]
+    /// Shared access entries from `access` jsonb: user uuids and pending invite emails.
+    let access: [String]
+
+    var accessUserIds: [UUID] {
+        access.compactMap { UUID(uuidString: $0) }
+    }
+
+    var accessPendingEmails: [String] {
+        access.filter { $0.contains("@") }
+    }
 
     var categoryLabel: String {
         if let createdAt {
@@ -128,17 +136,19 @@ extension RemoteProject: Decodable {
         access = Self.decodeAccess(from: container)
     }
 
-    private static func decodeAccess(from container: KeyedDecodingContainer<CodingKeys>) -> [UUID] {
-        if let ids = try? container.decodeIfPresent([UUID].self, forKey: .access) {
-            return Array(Set(ids))
-        }
+    private static func decodeAccess(from container: KeyedDecodingContainer<CodingKeys>) -> [String] {
         if let raw = try? container.decodeIfPresent([String].self, forKey: .access) {
-            return Array(Set(raw.compactMap { UUID(uuidString: $0) }))
+            return Array(Set(raw.map {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            }.filter { !$0.isEmpty }))
+        }
+        if let ids = try? container.decodeIfPresent([UUID].self, forKey: .access) {
+            return Array(Set(ids.map { $0.uuidString.lowercased() }))
         }
         return []
     }
 
-    func withAccess(_ access: [UUID]) -> RemoteProject {
+    func withAccess(_ access: [String]) -> RemoteProject {
         RemoteProject(
             id: id,
             userId: userId,
@@ -150,7 +160,9 @@ extension RemoteProject: Decodable {
             measureFactor: measureFactor,
             moveSpeed: moveSpeed,
             createdAt: createdAt,
-            access: access
+            access: Array(Set(access.map {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            }.filter { !$0.isEmpty }))
         )
     }
 
