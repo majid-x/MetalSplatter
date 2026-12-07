@@ -27,6 +27,10 @@ import { PAYMENT_CHANNELS, type PaymentSessionRequest } from '../shared/paymentC
 import { VIEWER_CHANNELS, type ViewerLaunchOptions } from '../shared/viewerChannels'
 import { SHELL_CHANNELS } from '../shared/shellChannels'
 import { MAIL_CHANNELS, type ProjectShareMailPayload } from '../shared/mailChannels'
+import {
+  PHOTO_EXPORT_CHANNELS,
+  type PhotoExportImage
+} from '../shared/photoExportChannels'
 import { DAMAGE_ESTIMATION_ENABLED } from '../shared/features'
 
 const authStorage = {
@@ -123,6 +127,11 @@ const mail = {
     ipcRenderer.invoke(MAIL_CHANNELS.notifyProjectShare, payload)
 }
 
+const photos = {
+  exportPdf: (images: PhotoExportImage[]): Promise<string | null> =>
+    ipcRenderer.invoke(PHOTO_EXPORT_CHANNELS.exportPdf, images)
+}
+
 const damage = {
   analyze: (payload: DamageAnalyzeRequest): Promise<DamageAnalyzeResponse> =>
     ipcRenderer.invoke(DAMAGE_CHANNELS.analyze, payload),
@@ -163,6 +172,7 @@ contextBridge.exposeInMainWorld('avgs', {
   booking,
   http,
   damage,
+  photos,
   files,
   shell: shellApi,
   mail

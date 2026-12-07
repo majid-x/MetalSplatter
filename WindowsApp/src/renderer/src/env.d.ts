@@ -32,6 +32,7 @@ import type {
 import type { HttpProxyRequest, HttpProxyResponse } from '../../shared/httpProxyChannels'
 import type { PaymentSessionRequest } from '../../shared/paymentChannels'
 import type { ViewerLaunchOptions } from '../../shared/viewerChannels'
+import type { PhotoExportImage } from '../../shared/photoExportChannels'
 
 export interface AvgsAuthStorage {
   get: (key: string) => Promise<string | null>
@@ -111,6 +112,10 @@ export interface AvgsDamageBridge {
   removeAll: () => Promise<void>
 }
 
+export interface AvgsPhotosBridge {
+  exportPdf: (images: PhotoExportImage[]) => Promise<string | null>
+}
+
 export interface AvgsFeatures {
   damageEstimation: boolean
 }
@@ -131,6 +136,7 @@ export interface AvgsBridge {
   booking: AvgsBookingBridge
   http: AvgsHttpBridge
   damage: AvgsDamageBridge
+  photos: AvgsPhotosBridge
   files: AvgsFilesBridge
   shell: AvgsShellBridge
   mail: AvgsMailBridge

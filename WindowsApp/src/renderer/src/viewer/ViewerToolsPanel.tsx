@@ -126,6 +126,10 @@ export function ViewerToolsPanel({
   const [photoHasMore, setPhotoHasMore] = useState(false)
   /** Mac PhotoSearchSidePanel fullscreenIndex — click a card to open. */
   const [photoFullscreenIndex, setPhotoFullscreenIndex] = useState<number | null>(null)
+  /** Selected photo ids for Export PDF (Mac PhotoSearchSidePanel). */
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(() => new Set())
+  const [photoExportBusy, setPhotoExportBusy] = useState(false)
+  const [photoExportError, setPhotoExportError] = useState<string | null>(null)
   /** SplatClickQuery: grows max_results on Fetch More (6 → 12 → 18 …), offset stays 0. */
   const [photoMaxResults, setPhotoMaxResults] = useState(6)
   const PHOTO_PAGE_SIZE = 6
@@ -410,6 +414,8 @@ export function ViewerToolsPanel({
     if (!append) {
       setPhotos([])
       setPhotoFullscreenIndex(null)
+      setSelectedPhotoIds(new Set())
+      setPhotoExportError(null)
       setPhotoHasMore(false)
       setPhotoMaxResults(PHOTO_PAGE_SIZE)
     }
@@ -430,6 +436,10 @@ export function ViewerToolsPanel({
       if (gen !== photoSearchGenRef.current) return
       // Replace the list with the larger result set (SplatClickQuery _showResults).
       setPhotos(response.photos)
+      setSelectedPhotoIds((prev) => {
+        const keep = new Set(response.photos.map((photo) => photo.id))
+        return new Set([...prev].filter((id) => keep.has(id)))
+      })
       setPhotoMaxResults(maxResults)
       setPhotoHasMore(response.hasMore)
       setPhotoStatus(
@@ -442,12 +452,56 @@ export function ViewerToolsPanel({
       if (!append) {
         setPhotos([])
         setPhotoFullscreenIndex(null)
+        setSelectedPhotoIds(new Set())
         setPhotoMaxResults(PHOTO_PAGE_SIZE)
       }
       setPhotoHasMore(false)
       setPhotoStatus(error instanceof Error ? error.message : 'Photo search failed.')
     } finally {
       if (gen === photoSearchGenRef.current) setPhotoBusy(false)
+    }
+  }
+
+  function togglePhotoSelected(photoId: number): void {
+    setSelectedPhotoIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(photoId)) next.delete(photoId)
+      else next.add(photoId)
+      return next
+    })
+  }
+
+  function toggleSelectAllPhotos(): void {
+    setSelectedPhotoIds((prev) => {
+      if (prev.size === photos.length) return new Set()
+      return new Set(photos.map((photo) => photo.id))
+    })
+  }
+
+  async function exportSelectedPhotosPdf(): Promise<void> {
+    const selected = photos.filter(
+      (photo) => selectedPhotoIds.has(photo.id) && photo.imageDataUrl
+    )
+    if (selected.length === 0) {
+      setPhotoExportError('Select at least one image')
+      return
+    }
+
+    setPhotoExportBusy(true)
+    setPhotoExportError(null)
+    try {
+      const path = await window.avgs.photos.exportPdf(
+        selected.map((photo) => ({
+          filename: photo.filename,
+          dataUrl: photo.imageDataUrl as string
+        }))
+      )
+      if (!path) return
+      setPhotoStatus(`Exported ${selected.length} photo${selected.length === 1 ? '' : 's'}`)
+    } catch (error) {
+      setPhotoExportError(error instanceof Error ? error.message : 'Could not export PDF')
+    } finally {
+      setPhotoExportBusy(false)
     }
   }
 
@@ -651,30 +705,72 @@ export function ViewerToolsPanel({
               </div>
             ) : (
               <>
-                <div className="photo-mac-list">
-                  {photos.map((photo, index) => (
+                <div className="photo-mac-toolbar">
+                  <button
+                    type="button"
+                    className="pill-button compact ghost"
+                    disabled={photoBusy || photoExportBusy}
+                    onClick={toggleSelectAllPhotos}
+                  >
+                    {selectedPhotoIds.size === photos.length ? 'Deselect All' : 'Select All'}
+                  </button>
+                  {selectedPhotoIds.size > 0 && (
                     <button
-                      key={`${photo.id}-${photo.filename}`}
                       type="button"
-                      className="photo-mac-card"
-                      onClick={() => setPhotoFullscreenIndex(index)}
-                      aria-label={`Open ${photo.filename}`}
+                      className="pill-button compact"
+                      disabled={photoBusy || photoExportBusy}
+                      onClick={() => void exportSelectedPhotosPdf()}
                     >
-                      {photo.imageDataUrl ? (
-                        <img src={photo.imageDataUrl} alt="" />
-                      ) : (
-                        <div className="photo-fallback">{photo.filename}</div>
-                      )}
-                      <figcaption>
-                        <strong>{photo.filename}</strong>
-                        <span>
-                          score {photo.score.toFixed(2)} · {photo.cameraDistance.toFixed(1)} m
-                          {photo.is360 ? ' · 360°' : ''}
-                        </span>
-                      </figcaption>
+                      {photoExportBusy ? 'Exporting…' : 'Export PDF'}
                     </button>
-                  ))}
+                  )}
                 </div>
+                <div className="photo-mac-list">
+                  {photos.map((photo, index) => {
+                    const selected = selectedPhotoIds.has(photo.id)
+                    return (
+                      <div
+                        key={`${photo.id}-${photo.filename}`}
+                        className={`photo-mac-card ${selected ? 'selected' : ''}`}
+                      >
+                        <div className="photo-mac-card-media">
+                          <button
+                            type="button"
+                            className="photo-mac-open"
+                            onClick={() => setPhotoFullscreenIndex(index)}
+                            aria-label={`Open ${photo.filename}`}
+                          >
+                            {photo.imageDataUrl ? (
+                              <img src={photo.imageDataUrl} alt="" />
+                            ) : (
+                              <div className="photo-fallback">{photo.filename}</div>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className={`photo-mac-check ${selected ? 'on' : ''}`}
+                            aria-pressed={selected}
+                            aria-label={selected ? 'Deselect photo' : 'Select photo'}
+                            onClick={() => togglePhotoSelected(photo.id)}
+                          >
+                            {selected ? '✓' : ''}
+                          </button>
+                          <span className={`photo-mac-rank ${index === 0 ? 'best' : ''}`}>
+                            #{photo.rank != null ? photo.rank + 1 : index + 1}
+                          </span>
+                          {photo.is360 ? <span className="photo-mac-360">360°</span> : null}
+                        </div>
+                        <figcaption>
+                          <strong>{photo.filename}</strong>
+                          <span>
+                            score {photo.score.toFixed(2)} · {photo.cameraDistance.toFixed(1)} m
+                          </span>
+                        </figcaption>
+                      </div>
+                    )
+                  })}
+                </div>
+                {photoExportError && <p className="form-error">{photoExportError}</p>}
                 {photoFullscreenIndex != null && photos[photoFullscreenIndex] ? (
                   <PhotoFullscreenLightbox
                     photos={photos}
@@ -687,7 +783,7 @@ export function ViewerToolsPanel({
                   <button
                     type="button"
                     className="pill-button compact"
-                    disabled={photoBusy}
+                    disabled={photoBusy || photoExportBusy}
                     onClick={() => void runPhotoSearch(point, camera, true)}
                   >
                     {photoBusy ? (

@@ -9,6 +9,7 @@ import { DAMAGE_ESTIMATION_ENABLED } from '../shared/features'
 import { registerHttpProxyIpc } from './httpProxy'
 import { loadEnvFile } from './loadEnv'
 import { registerProjectDownloadIpc } from './projectDownloadIpc'
+import { registerPhotoExportIpc } from './photoExport'
 import { registerShareMailIpc } from './shareMail'
 import {
   buildViewerUrl,
@@ -30,6 +31,7 @@ function registerIpc(): void {
   registerAuthStorageIpc()
   registerProjectDownloadIpc()
   registerShareMailIpc()
+  registerPhotoExportIpc()
   registerBookingProxyIpc()
   registerHttpProxyIpc()
   if (DAMAGE_ESTIMATION_ENABLED) {

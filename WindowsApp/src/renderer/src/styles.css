@@ -1694,6 +1694,18 @@ h1 {
   flex: 1;
 }
 
+.photo-mac-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.photo-mac-toolbar .pill-button.ghost {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.82);
+}
+
 .photo-mac-list {
   display: flex;
   flex-direction: column;
@@ -1711,17 +1723,37 @@ h1 {
   background: rgb(17, 24, 39);
   color: inherit;
   text-align: left;
-  cursor: zoom-in;
   font: inherit;
+}
+
+.photo-mac-card.selected {
+  border-color: rgba(96, 165, 250, 0.55);
+  background: rgba(37, 99, 235, 0.14);
 }
 
 .photo-mac-card:hover {
   border-color: rgba(255, 255, 255, 0.22);
 }
 
-.photo-mac-card:focus-visible {
+.photo-mac-card-media {
+  position: relative;
+}
+
+.photo-mac-open {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  color: inherit;
+  font: inherit;
+}
+
+.photo-mac-open:focus-visible {
   outline: 2px solid rgba(96, 165, 250, 0.7);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .photo-mac-card img,
@@ -1731,6 +1763,52 @@ h1 {
   object-fit: cover;
   display: block;
   background: rgba(255, 255, 255, 0.04);
+}
+
+.photo-mac-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.photo-mac-check.on {
+  background: rgb(37, 99, 235);
+  border-color: rgb(147, 197, 253);
+}
+
+.photo-mac-rank,
+.photo-mac-360 {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.photo-mac-rank.best {
+  background: rgba(249, 115, 22, 0.9);
+}
+
+.photo-mac-360 {
+  top: auto;
+  bottom: 8px;
 }
 
 .photo-mac-card figcaption {
@@ -1746,7 +1824,7 @@ h1 {
   color: rgba(255, 255, 255, 0.88);
 }
 
-.photo-mac-card span {
+.photo-mac-card figcaption span {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.42);
 }
