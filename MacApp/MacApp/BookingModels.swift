@@ -96,6 +96,18 @@ enum BookingGeo {
     static let rateDisplay = "$1.50/sqft"
     static let advanceCents = 30_000
     static let advanceDisplay = "$300"
+    /// Same-day surcharge, charged up front together with the advance.
+    static let sameDayFeeCents = 49_900
+    static let sameDayFeeDisplay = "$499"
+
+    /// Total charged up front for an in-coverage booking.
+    static func upfrontCents(sameDay: Bool) -> Int {
+        advanceCents + (sameDay ? sameDayFeeCents : 0)
+    }
+
+    static func upfrontDisplay(sameDay: Bool) -> String {
+        "$\(upfrontCents(sameDay: sameDay) / 100)"
+    }
 
     private static let earthRadiusKm = 6371.0
     private static let milesPerKm = 0.621371
@@ -201,6 +213,11 @@ enum BookingSlots {
         let todayStart = calendar.startOfDay(for: now)
         if inCoverage { return todayStart }
         return calendar.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart
+    }
+
+    /// True when `date` falls on today's Pacific calendar day.
+    static func isSameDay(_ date: Date, now: Date = Date()) -> Bool {
+        pacificDateString(from: date) == pacificDateString(from: now)
     }
 
     static func display12h(_ time24: String) -> String {

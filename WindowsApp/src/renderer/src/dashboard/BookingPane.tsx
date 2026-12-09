@@ -44,6 +44,8 @@ export function BookingPane() {
   const [phone, setPhone] = useState('')
   const [paymentIntentId, setPaymentIntentId] = useState<string | null>(null)
   const [paymentClientSecret, setPaymentClientSecret] = useState<string | null>(null)
+  /** Amount the server actually put on the PaymentIntent (e.g. "$799"). */
+  const [paymentAmountDisplay, setPaymentAmountDisplay] = useState<string | null>(null)
   const [calendarLink, setCalendarLink] = useState<string | null>(null)
   const [serverDraftId, setServerDraftId] = useState<string | null>(BookingDraftSession.serverId)
   const [isBusy, setIsBusy] = useState(false)
@@ -57,6 +59,8 @@ export function BookingPane() {
   const contactValid =
     name.trim().length > 0 && isValidEmailLocal(email) && phoneDigits.length >= 10
   const canContinueLocation = locationGate === 'ok' && selectedPlace != null && coverage != null
+  const isSameDay = BookingSlots.isSameDay(selectedDate)
+  const upfrontDisplay = BookingGeo.upfrontDisplay(isSameDay)
   const availableTimes = BookingSlots.allTimes24h.filter((time) => !bookedTimes.has(time))
 
   const canAdvance = useMemo(() => {
@@ -299,6 +303,7 @@ export function BookingPane() {
     else if (step === 'payment') {
       setPaymentClientSecret(null)
       setPaymentIntentId(null)
+      setPaymentAmountDisplay(null)
       setStep('contact')
     }
   }
@@ -312,9 +317,11 @@ export function BookingPane() {
         const intent = await bookingApi.createPaymentIntent(
           name.trim(),
           email.trim().toLowerCase(),
-          phone.trim()
+          phone.trim(),
+          selectedDate
         )
         setPaymentIntentId(intent.paymentIntentId)
+        setPaymentAmountDisplay(intent.amountDisplay ?? null)
         setPaymentClientSecret(intent.clientSecret)
         await persistDraft('pending')
         setStep('payment')
@@ -371,7 +378,9 @@ export function BookingPane() {
         distanceKm: coverage.distanceKm,
         paymentIntentId: piId,
         advancePaid: true,
-        advanceAmount: BookingGeo.advanceDisplay
+        advanceAmount: paymentAmountDisplay ?? upfrontDisplay,
+        sameDay: isSameDay,
+        sameDayFee: isSameDay ? BookingGeo.sameDayFeeDisplay : null
       })
       setCalendarLink(response.link ?? response.meetLink ?? null)
       setStep('done')
@@ -414,6 +423,7 @@ export function BookingPane() {
     setBookedTimes(new Set())
     setPaymentIntentId(null)
     setPaymentClientSecret(null)
+    setPaymentAmountDisplay(null)
     setCalendarLink(null)
     setErrorMessage(null)
     setName(auth.fullName ?? '')
@@ -438,6 +448,13 @@ export function BookingPane() {
               Schedule an on-site Vroomk scan. {BookingGeo.rateDisplay} · {BookingGeo.advanceDisplay}{' '}
               deposit inside coverage.
             </p>
+            {step === 'location' && (
+              <p className="form-info same-day-notice">
+                Need it today? Same-day bookings add a {BookingGeo.sameDayFeeDisplay} same-day fee,
+                charged in advance with the {BookingGeo.advanceDisplay} deposit (
+                {BookingGeo.upfrontDisplay(true)} total). Available inside coverage only.
+              </p>
+            )}
           </div>
         </header>
 
@@ -576,6 +593,13 @@ export function BookingPane() {
                   }}
                 />
               </label>
+              {isSameDay && (
+                <p className="form-info same-day-notice">
+                  Same-day booking: a {BookingGeo.sameDayFeeDisplay} same-day fee applies, charged
+                  in advance. You&apos;ll pay {upfrontDisplay} now ({BookingGeo.advanceDisplay}{' '}
+                  deposit + {BookingGeo.sameDayFeeDisplay} same-day fee).
+                </p>
+              )}
               {isLoadingSlots ? (
                 <span className="spinner" />
               ) : availableTimes.length === 0 ? (
@@ -640,24 +664,35 @@ export function BookingPane() {
                   placeholder="+1 …"
                 />
               </label>
-              <p className="muted tight">
-                {coverage?.inCoverage
-                  ? `Next you'll pay a ${BookingGeo.advanceDisplay} deposit to confirm the on-site visit.`
-                  : "Outside coverage — no deposit. We'll confirm your request."}
-              </p>
+              {coverage?.inCoverage && isSameDay ? (
+                <p className="form-info same-day-notice">
+                  Next you&apos;ll pay {upfrontDisplay} in advance to confirm today&apos;s visit:{' '}
+                  {BookingGeo.advanceDisplay} deposit + {BookingGeo.sameDayFeeDisplay} same-day fee.
+                </p>
+              ) : (
+                <p className="muted tight">
+                  {coverage?.inCoverage
+                    ? `Next you'll pay a ${BookingGeo.advanceDisplay} deposit to confirm the on-site visit.`
+                    : "Outside coverage — no deposit. We'll confirm your request."}
+                </p>
+              )}
             </section>
           )}
 
           {step === 'payment' && (
             <section className="settings-card">
               <div className="settings-card-head">
-                <h2>Deposit</h2>
-                <p>{BookingGeo.advanceDisplay} for your on-site scan appointment.</p>
+                <h2>{isSameDay ? 'Deposit + same-day fee' : 'Deposit'}</h2>
+                <p>
+                  {isSameDay
+                    ? `${paymentAmountDisplay ?? upfrontDisplay} due now: ${BookingGeo.advanceDisplay} deposit + ${BookingGeo.sameDayFeeDisplay} same-day fee.`
+                    : `${paymentAmountDisplay ?? BookingGeo.advanceDisplay} for your on-site scan appointment.`}
+                </p>
               </div>
               {paymentClientSecret ? (
                 <PaymentFrame
                   clientSecret={paymentClientSecret}
-                  amountDisplay={BookingGeo.advanceDisplay}
+                  amountDisplay={paymentAmountDisplay ?? upfrontDisplay}
                   onSuccess={(id) => void finishAfterStripe(id)}
                   onError={setErrorMessage}
                 />

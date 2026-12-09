@@ -95,11 +95,15 @@ export const bookingApi = {
     }) as Promise<{ date: string; bookedTimes: string[] }>
   },
 
-  createPaymentIntent(name: string, email: string, phone: string) {
+  /**
+   * `date` is the appointment day (YYYY-MM-DD, Pacific). The server adds the
+   * same-day fee when it is today; the amount is always decided server-side.
+   */
+  createPaymentIntent(name: string, email: string, phone: string, date: string) {
     return bookingFetch({
       method: 'POST',
       path: 'api/booking/create-payment-intent',
-      body: { name, email, phone }
+      body: { name, email, phone, date }
     }) as Promise<{
       clientSecret: string
       paymentIntentId: string
@@ -132,6 +136,8 @@ export const bookingApi = {
     paymentIntentId?: string | null
     advancePaid: boolean
     advanceAmount?: string | null
+    sameDay?: boolean
+    sameDayFee?: string | null
   }) {
     return bookingFetch({
       method: 'POST',

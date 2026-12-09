@@ -90,6 +90,15 @@ export const BookingGeo = {
   radiusMiles: 60,
   rateDisplay: '$1.50/sqft',
   advanceDisplay: '$300',
+  advanceCents: 30000,
+  /** Same-day surcharge, charged up front together with the advance. */
+  sameDayFeeCents: 49900,
+  sameDayFeeDisplay: '$499',
+
+  /** Total charged up front for an in-coverage booking. */
+  upfrontDisplay(sameDay: boolean): string {
+    return `$${(this.advanceCents + (sameDay ? this.sameDayFeeCents : 0)) / 100}`
+  },
 
   coverage(place: BookingPlace): BookingCoverage {
     const distanceKm = this.haversineKm(this.baseLat, this.baseLng, place.lat, place.lng)
@@ -151,6 +160,11 @@ export const BookingSlots = {
     if (inCoverage) return today
     const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000)
     return this.pacificDateString(tomorrow)
+  },
+
+  /** True when the YYYY-MM-DD date is today's Pacific calendar day. */
+  isSameDay(dateString: string, now = new Date()): boolean {
+    return dateString === this.pacificDateString(now)
   },
 
   display12h(time24: string): string {

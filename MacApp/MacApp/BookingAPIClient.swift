@@ -136,15 +136,23 @@ enum BookingAPIClient {
 
     // MARK: - Payment
 
-    static func createPaymentIntent(name: String, email: String, phone: String) async throws -> CreatePaymentIntentResponse {
+    /// `date` is the appointment day (`YYYY-MM-DD`, Pacific). The server adds the
+    /// same-day fee when it is today; the amount is always decided server-side.
+    static func createPaymentIntent(
+        name: String,
+        email: String,
+        phone: String,
+        date: String
+    ) async throws -> CreatePaymentIntentResponse {
         struct Body: Encodable {
             let name: String
             let email: String
             let phone: String
+            let date: String
         }
         return try await postJSON(
             path: "api/booking/create-payment-intent",
-            body: Body(name: name, email: email, phone: phone)
+            body: Body(name: name, email: email, phone: phone, date: date)
         )
     }
 
@@ -175,6 +183,8 @@ enum BookingAPIClient {
         let paymentIntentId: String?
         let advancePaid: Bool
         let advanceAmount: String?
+        let sameDay: Bool
+        let sameDayFee: String?
     }
 
     static func scheduleMeeting(_ body: ScheduleBody) async throws -> ScheduleMeetingResponse {

@@ -74,6 +74,8 @@ struct BookingView: View {
     @State private var phone = ""
     @State private var paymentIntentId: String?
     @State private var paymentClientSecret: String?
+    /// Amount the server actually put on the PaymentIntent (e.g. "$799").
+    @State private var paymentAmountDisplay: String?
     @State private var calendarLink: String?
     @State private var isBusy = false
     @State private var isSearching = false
@@ -115,6 +117,16 @@ struct BookingView: View {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && emailValid
             && phoneDigits.count >= 10
+    }
+
+    /// Same-day bookings carry an extra fee, charged up front.
+    private var isSameDay: Bool {
+        BookingSlots.isSameDay(selectedDate)
+    }
+
+    /// Total charged in advance for the current selection.
+    private var upfrontDisplay: String {
+        BookingGeo.upfrontDisplay(sameDay: isSameDay)
     }
 
     private var canContinueLocation: Bool {
@@ -191,6 +203,13 @@ struct BookingView: View {
             Text("Schedule an on-site Vroomk scan. \(BookingGeo.rateDisplay) · \(BookingGeo.advanceDisplay) deposit inside coverage.")
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(.white.opacity(0.42))
+
+            if step == .location {
+                sameDayNotice(
+                    "Need it today? Same-day bookings add a \(BookingGeo.sameDayFeeDisplay) same-day fee, charged in advance with the \(BookingGeo.advanceDisplay) deposit (\(BookingGeo.upfrontDisplay(sameDay: true)) total). Available inside coverage only."
+                )
+                .padding(.top, 6)
+            }
         }
     }
 
@@ -361,6 +380,12 @@ struct BookingView: View {
                 .tint(Color(red: 0.45, green: 0.82, blue: 0.92))
                 .colorScheme(.dark)
 
+                if isSameDay {
+                    sameDayNotice(
+                        "Same-day booking: a \(BookingGeo.sameDayFeeDisplay) same-day fee applies, charged in advance. You'll pay \(upfrontDisplay) now (\(BookingGeo.advanceDisplay) deposit + \(BookingGeo.sameDayFeeDisplay) same-day fee)."
+                    )
+                }
+
                 if isLoadingSlots {
                     ProgressView()
                         .controlSize(.small)
@@ -419,7 +444,11 @@ struct BookingView: View {
                 field(title: "Email", text: $email, prompt: "you@example.com")
                 field(title: "Phone", text: $phone, prompt: "+1 …")
 
-                if coverage?.inCoverage == true {
+                if coverage?.inCoverage == true && isSameDay {
+                    sameDayNotice(
+                        "Next you'll pay \(upfrontDisplay) in advance to confirm today's visit: \(BookingGeo.advanceDisplay) deposit + \(BookingGeo.sameDayFeeDisplay) same-day fee."
+                    )
+                } else if coverage?.inCoverage == true {
                     Text("Next you'll pay a \(BookingGeo.advanceDisplay) deposit to confirm the on-site visit.")
                         .font(.system(size: 13))
                         .foregroundStyle(.white.opacity(0.45))
@@ -434,15 +463,17 @@ struct BookingView: View {
 
     private var paymentStep: some View {
         card(
-            title: "Deposit",
-            subtitle: "\(BookingGeo.advanceDisplay) for your on-site scan appointment."
+            title: isSameDay ? "Deposit + same-day fee" : "Deposit",
+            subtitle: isSameDay
+                ? "\(paymentAmountDisplay ?? upfrontDisplay) due now: \(BookingGeo.advanceDisplay) deposit + \(BookingGeo.sameDayFeeDisplay) same-day fee."
+                : "\(paymentAmountDisplay ?? BookingGeo.advanceDisplay) for your on-site scan appointment."
         ) {
             Group {
                 if let secret = paymentClientSecret {
                     BookingPaymentWebView(
                         publishableKey: BookingAPIConfig.stripePublishableKey,
                         clientSecret: secret,
-                        amountDisplay: BookingGeo.advanceDisplay,
+                        amountDisplay: paymentAmountDisplay ?? upfrontDisplay,
                         onSuccess: { piId in
                             Task { await finishAfterStripe(paymentIntentId: piId) }
                         },
@@ -553,6 +584,7 @@ struct BookingView: View {
         case .payment:
             paymentClientSecret = nil
             paymentIntentId = nil
+            paymentAmountDisplay = nil
             step = .contact
         default: break
         }
@@ -589,9 +621,11 @@ struct BookingView: View {
                 let intent = try await BookingAPIClient.createPaymentIntent(
                     name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                     email: email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-                    phone: phone.trimmingCharacters(in: .whitespacesAndNewlines)
+                    phone: phone.trimmingCharacters(in: .whitespacesAndNewlines),
+                    date: BookingSlots.pacificDateString(from: selectedDate)
                 )
                 paymentIntentId = intent.paymentIntentId
+                paymentAmountDisplay = intent.amountDisplay
                 paymentClientSecret = intent.clientSecret
                 await persistDraftNow(paymentStatus: "pending")
                 step = .payment
@@ -669,7 +703,9 @@ struct BookingView: View {
             distanceKm: coverage.distanceKm,
             paymentIntentId: paymentIntentId,
             advancePaid: advancePaid,
-            advanceAmount: advancePaid ? BookingGeo.advanceDisplay : nil
+            advanceAmount: advancePaid ? (paymentAmountDisplay ?? upfrontDisplay) : nil,
+            sameDay: isSameDay,
+            sameDayFee: isSameDay ? BookingGeo.sameDayFeeDisplay : nil
         )
     }
 
@@ -839,6 +875,7 @@ struct BookingView: View {
         bookedTimes = []
         paymentIntentId = nil
         paymentClientSecret = nil
+        paymentAmountDisplay = nil
         calendarLink = nil
         errorMessage = nil
         hydrateContact()
@@ -913,6 +950,30 @@ struct BookingView: View {
     }
 
     // MARK: - UI helpers
+
+    private func sameDayNotice(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color(red: 0.98, green: 0.78, blue: 0.42))
+                .padding(.top, 2)
+            Text(text)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.8))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(red: 0.98, green: 0.78, blue: 0.42).opacity(0.08))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color(red: 0.98, green: 0.78, blue: 0.42).opacity(0.3), lineWidth: 1)
+                }
+        }
+    }
 
     private func card<Content: View>(
         title: String,
